@@ -475,7 +475,13 @@ UTS #35 ([Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html
 | The prefix pattern | `kilo{0}` |
 | The power pattern | `square {0}` |
 
-It also says that when a part of the unit has its own CLDR entry, we use that entry and don't build the part ([Precomposed Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#precomposed-compound-units)). So we look for the largest pre-built part:
+The numbered steps of UTS #35 always go down to the simple unit: they take off the power and the prefix, take the name from the simple unit's pattern, and put it in the prefix pattern and then in the power pattern. This is step 3 below.
+
+UTS #35 then adds a rule ([Precomposed Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#precomposed-compound-units)): "At each point in the process, if there is a precomposed form for a segment of the unitId, then that precomposed form should be used instead." Its example is `square-kilometer`, which is step 1 below.
+
+Step 2 is not written out in UTS #35. It is our reading of the same rule, at the point after the power is taken off: the rest of the unit, such as `millimeter`, has its own entry. To confirm with CLDR.
+
+So we look for the largest pre-built part:
 
 1. **The whole single unit is pre-built.** Use its pattern. For 3 `square-kilometer`: `{0} square kilometers`.
 2. **The unit without its power is pre-built.** Take the name from its pattern, and put the name in the power pattern. For 3 `cubic-millimeter`: `{0} millimeters` and `cubic {0}` give `{0} cubic millimeters`.
@@ -492,6 +498,8 @@ The largest pre-built part matters, because a unit that is built from its simple
 | `kilometer` | Spanish, long | kilómetros | kilometros |
 | `kilometer` | Chinese, long | 公里 | 千米 |
 | `square-foot` | English, short | sq ft | ft² |
+
+UTS #35 warns about this too: generated names "may have the wrong spelling in languages where orthographic changes are needed when combining words" ([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). The right column is what ICU gives: ICU uses a unit's own entry only when the unit is a whole side of the composed unit, and builds it from the simple unit inside a product.
 
 The cost is data: a formatter for composed units needs the entries of the non-simple pre-built units too, such as `kilometer` and `square-meter`, and not only the simple units (see Problem 5).
 
