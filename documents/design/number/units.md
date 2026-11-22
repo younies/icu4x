@@ -465,40 +465,32 @@ The code generator runs in two phases:
 
 ## Composed Units
 
-Composed units are units that are composed of other pre-built units. For example, `square-foot-per-hour` is a composed unit of `square-foot` and `hour`.
+A composed unit is composed of other pre-built units. For example, `square-foot-per-hour` is composed of `square-foot` and `hour`.
 
-but before to talk about the structure of the composed unit, we need to talk aobut quickly how to format a composed unit or a unit in general.
+Before the structure of a composed unit, this is how a unit is formatted in general.
 
-for example: unitx-per-unity,
+### How a unit is formatted
 
-1. if unitx-per-unity is a pre-built unit, then it is a unit that has CLDR direct representation.
+Take a unit `unitx-per-unity`. There are four cases:
 
-2. if unitx is a pre-built unit and unity is a pre-built unit, then we can compose them simply by the following rule:
+1. **`unitx-per-unity` is a pre-built unit.** It has its own CLDR entry.
+2. **`unitx` and `unity` are both pre-built units.** I call this a **semi-prebuilt unit**. We compose them with this rule:
+    1. Format the number with the pattern of `unitx` for the number's plural form.
+    2. If `unity` has a per-unit pattern, combine that result with the per-unit pattern of `unity`.
+    3. If not, use the locale's `per` pattern with the form `one` of `unity` (some locales differ).
+3. **Neither `unitx` nor `unity` is a pre-built unit.** This is a **composed unit**.
+    1. Compose `unitx` with the composition rules and the number.
+    2. Compose `unity` with the composition rules.
+    3. Join them with the `per` pattern.
+4. **Only one of `unitx` and `unity` is a pre-built unit.** The pre-built one is handled as in case 2.
+    - If the numerator is pre-built, I call it a **numerator-semi-prebuilt unit**.
+    - If the denominator is pre-built, I call it a **denominator-semi-prebuilt unit**.
 
-format the number with its plural form of unitx.
+### The structure of a composed unit
 
-then, if unity has a per-unit pattern, then we combine the formatted unit with the number with unity per-unit pattern.
-else, we use the composition per rule with the one of the unity , (some locale differe)
+This means we need four structs next to the pre-built unit:
 
-This unit is caled Semi-Prebuilt Unit (I give this name)
-
-
-3. if unitx and unity are not pre-built units:
- we compose unitx with the rules and the number,
-then, we compose the unity with rules, then glue them with per rule.
-
-this is a composed unit.
-
-4. if unitx or unity is a pre-built, but not all of them, the pre-built , we use what stated in number.2 for the pre-built part.
-
-if numerator is pre-built unit --> I called numerator-semi-prebuilt unit.
-
-if denominator is pre-built unit --> I called denominator-semi-prebuilt unit.
-
-
-
-This means, we need to have 4 types of stucts and the pre-built unit
-
+```rust
 enum GeneralUnit {
     PrebuiltUnit(PrebuiltUnit),
     SemiPrebuiltUnit(SemiPrebuiltUnit),
@@ -507,34 +499,31 @@ enum GeneralUnit {
     ComposedUnit(ComposedUnit),
 }
 
-SemiPrebuiltUnit {
-    Numerator: PrebuiltUnit,
-    Denominator: PrebuiltUnit,
+struct SemiPrebuiltUnit {
+    numerator: PrebuiltUnit,
+    denominator: PrebuiltUnit,
 }
 
-NumeratorSemiPrebuiltUnit {
-    Numerator: PrebuiltUnit,
-    Denominator: List<SingleUnit>,
-    ConstantDenominator: u64,
+struct NumeratorSemiPrebuiltUnit {
+    numerator: PrebuiltUnit,
+    denominator: Vec<SingleUnit>,
+    constant_denominator: u64,
 }
 
-DenominatorSemiPrebuiltUnit {
-    Numerator: List<SingleUnit>,
-    Denominator: PrebuiltUnit,
-    ConstantNumerator: u64,
+struct DenominatorSemiPrebuiltUnit {
+    numerator: Vec<SingleUnit>,
+    denominator: PrebuiltUnit,
+    constant_numerator: u64,
 }
 
-ComposedUnit {
-    Numerator: List<SingleUnit> ,
-    Denominator: List<SingleUnit>,
-    ConstantDenominator: u64,
+struct ComposedUnit {
+    numerator: Vec<SingleUnit>,
+    denominator: Vec<SingleUnit>,
+    constant_denominator: u64,
 }
+```
 
-Why this structure:
-1 . this structure will help a lot in the formatting of a generalUnit, based on each type, we can fastly format them. we know from each type, what kind of code to follow to format the units.
-
-
-
+**Why this structure.** The type of the unit tells the formatter which steps to follow, so each kind has its own fast formatting code.
 
 ## Mixed Units
 TBD
