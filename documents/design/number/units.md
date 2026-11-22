@@ -278,7 +278,7 @@ The IDs need to be stored in one place, in a data marker or in generated code. E
 - `components/experimental/src/measure/parser/ids.rs` is a table from the name of a simple unit to its ID. It has 158 names, it is edited by hand, and its rule is "Identifiers are immutable".
 - `cargo make codegen` writes Rust files from text files that are checked in. For example, it writes `components/properties/src/enum_values.rs` from the files in `components/properties/data/`. `cargo make codegen-check` fails when the two are out of sync.
 Suggested steps:
-1. Add a checked-in text file with one line per unit: the ID, the CLDR name, and a flag for a removed unit. Its first version comes from today's `ids.rs`, so no existing ID changes.
+1. Add a checked-in file, `units_info.json` (see "How the code generator tracks the IDs" below), with an entry per unit: the ID, the CLDR name, and its status. Its first version comes from today's `ids.rs`, so no existing ID changes.
 2. Add a step to `cargo make codegen` that reads this file and the CLDR unit list. It appends each new unit with the next free ID, flags a unit that CLDR removed, and never changes or deletes a line.
 3. The same step writes the Rust code from the file: the parser table for the simple units, and the `PrebuiltUnit` constants. A removed unit becomes a `#[deprecated]` constant.
 4. Datagen puts the ID in the key in place of the name: `short-85` where it is `short-meter` today, or just `85` with a marker per width.
@@ -344,18 +344,10 @@ For example: `Length::METER` or `Mass::KILOGRAM`.
 
 ##### Proposal for `PrebuiltUnit`
 
-Having a struct called `PrebuiltUnit` that holds the ID of the pre-built unit. The category is a type parameter, and the units are constants on their category:
+Having a struct called `PrebuiltUnit` that holds the ID of the pre-built unit. The category is a type parameter, and the units are constants on their category, as shown in the examples below:
 
 ```rust
 pub struct PrebuiltUnit<C: MeasureUnitCategory>(u16, PhantomData<C>); // the unit ID
-
-impl Length {
-    pub const METER: PrebuiltUnit<Length> = PrebuiltUnit(85, PhantomData);
-}
-
-impl Mass {
-    pub const KILOGRAM: PrebuiltUnit<Mass> = PrebuiltUnit(75, PhantomData);
-}
 ```
 
 - The numbers are the unit IDs that the parser table has today.
@@ -363,26 +355,186 @@ impl Mass {
 - The category in the type is what lets a formatter ship the data of one category only.
 - It is a struct with constants and not an enum, because the units are 238 and grow with each CLDR release. ICU4X's guide (`documents/design/enums_or_ids.md`) asks whether the set is fixed and whether it has 30 or fewer items. Both answers are no here, and that points to an ID.
 
-These pre-built units can be auto-generated. When CLDR deprecates a unit, we keep the old name, and the new name gets the number of the deprecated unit.
+##### The constant table of each category
 
-For example, CLDR deprecated `metric-ton` and replaced it with `tonne`:
+Each category struct lists all the pre-built units of its category as constants. The constants are generated, and each one holds a `u16` number:
+
+- **The number is unique forever.** A number is never changed and never given to another unit, even after its unit is removed.
+- **A new unit gets the next free number.**
+- **A replaced unit.** When CLDR replaces a unit with a new unit, the new unit gets a new number. The old constant stays, is marked `#[deprecated]`, and points to the new constant. This keeps track of the deprecated units, and code that uses the old constant still works.
+- **An alias.** A unit that CLDR lists as an alias of another unit in the same category gets a constant too. The constant points to the unit it is an alias of, so it has no number of its own.
+- **When to keep deprecated constants.** Before our first stable release, a replaced unit is removed and not kept. From the first release on, a replaced unit is kept as a deprecated constant.
+
+For example, if CLDR replaced `metric-ton` with `tonne` after our first release:
 
 ```rust
 impl Mass {
-    pub const TONNE: PrebuiltUnit<Mass> = PrebuiltUnit(146, PhantomData);
+    pub const KILOGRAM: PrebuiltUnit<Mass> = PrebuiltUnit(75, PhantomData);
+    pub const TONNE: PrebuiltUnit<Mass> = PrebuiltUnit(146, PhantomData); // the new unit gets a new number
 
-    #[deprecated(note = "CLDR renamed metric-ton to tonne")]
-    pub const METRIC_TON: PrebuiltUnit<Mass> = Mass::TONNE;
+    #[deprecated(note = "CLDR replaced metric-ton with tonne")]
+    pub const METRIC_TON: PrebuiltUnit<Mass> = Mass::TONNE; // the replaced unit points to the new unit
 }
 ```
+
+An alias is written the same way as the replaced unit, but without `#[deprecated]`:
+
+```rust
+impl Length {
+    pub const METER: PrebuiltUnit<Length> = PrebuiltUnit(85, PhantomData);
+    pub const METRE: PrebuiltUnit<Length> = Length::METER; // a hypothetical alias of meter
+}
+```
+
+Because the replaced unit and the alias are the same value as their target, the data has one entry for the target only.
+
+##### How the data is represented
+
+Datagen uses the unit's ID number in the data key, and not the CLDR name of the pre-built unit. Today the key is the width and the name, for example `short-kilogram`. With the ID, if the ID of `KILOGRAM` is `158`:
+
+| | Key of the data entry |
+| :--- | :--- |
+| Today | `short-kilogram` |
+| With the ID, one marker for all widths | `short-158` |
+| With the ID, one marker per width (see Problem 2) | `158` |
+
+> **_NOTE:_** If we split the markers by width (CLDR calls it the length), as we agreed in Problem 2, the width is in the marker and not in the key. So the key is the ID only, for example `158`.
+
+- **Smaller data.** A key such as `158` is at most 5 digits, while a name such as `kilometer-per-hour` is often more than 10 characters. Every entry in every locale has a key, so this reduces the size of the generated data.
+- **The formatter needs no name table.** It takes the ID from the constant, such as `Mass::KILOGRAM`, and builds the key from the number.
+- **Replaced units and aliases add no data.** Their constants have the same ID as their target, so they load the target's entry.
+- **The ID never changes**, so a key in data built with an older version still finds the same unit.
+
+##### How the code generator tracks the IDs
+
+A checked-in file, `units_info.json`, is the source of truth for the code generation of all the units. The code generator updates it from the CLDR data first, and then writes all the Rust code and the datagen tables from it.
+
+The file keeps track of:
+
+- **The ID of every unit**, including the units that are no longer in CLDR, so that no ID is ever reused.
+- **New units**, which get the next free ID.
+- **Deprecated units**: units that CLDR replaced after our first release, and the ID of the unit that replaced each one.
+- **Removed units**: units that CLDR replaced before our first release. Their IDs stay reserved, but no constant is generated for them.
+- **Aliases**, and the unit each one is an alias of.
+- **The category** of each unit.
+
+Later, the file can hold more information that the generator or the formatter needs, for example whether a unit is simple, prefixed, single, core, or mixed (see the UTS #35 levels in [Terminology](#terminology)).
+
+A draft of one entry for each status:
+
+```json
+{
+  "next_id": 159,
+  "units": {
+    "kilogram":   { "id": 75,  "category": "mass",   "status": "active" },
+    "tonne":      { "id": 146, "category": "mass",   "status": "active" },
+    "metric-ton": { "id": 140, "category": "mass",   "status": "deprecated", "replaced_by": "tonne" },
+    "meter":      { "id": 85,  "category": "length", "status": "active" },
+    "metre":      {            "category": "length", "status": "alias", "alias_of": "meter" },
+    "old-unit":   { "id": 12,  "category": "length", "status": "removed" }
+  }
+}
+```
+
+The code generator runs in two phases:
+
+**Phase 1: update `units_info.json` from the CLDR data.**
+
+1. It reads `units_info.json` and the CLDR unit data.
+2. It gives each unit that is new in CLDR the next free ID, and increases `next_id`.
+3. It marks each unit that CLDR replaced as `deprecated` if we have had our first release, or as `removed` if not.
+4. It never changes or deletes the ID of a unit.
+
+**Phase 2: generate the code from `units_info.json` only.**
+
+5. It writes the Rust code from the file: the constants of each category, the parser table, and the tables that datagen uses to put the ID in the keys.
+
+> **_NOTE:_** Phase 2 reads only `units_info.json`, and not the CLDR data. So a reviewer can see every change to the units in the diff of `units_info.json`, before any code changes.
+
+> **_NOTE:_** Phase 1 fails if a new ID would exceed `u16::MAX` (65,535), and we need to make a decision then. This is very unlikely: today there are about 300 IDs, so CLDR can add, deprecate, and replace units for a very long time before we reach the limit.
+
+`cargo make codegen-check` fails if `units_info.json` or the generated code is out of date with the CLDR data.
+
+> **_NOTE:_** This replaces the checked-in text file in Problem 6. The first version of `units_info.json` comes from today's `ids.rs`, so no existing ID changes.
 
 > **Committee discussion**
 > - **Decision:** TBD
 > - **Notes:**
 
+
+
 ## Composed Units
 
-TBD
+Composed units are units that are composed of other pre-built units. For example, `square-foot-per-hour` is a composed unit of `square-foot` and `hour`.
+
+but before to talk about the structure of the composed unit, we need to talk aobut quickly how to format a composed unit or a unit in general.
+
+for example: unitx-per-unity,
+
+1. if unitx-per-unity is a pre-built unit, then it is a unit that has CLDR direct representation.
+
+2. if unitx is a pre-built unit and unity is a pre-built unit, then we can compose them simply by the following rule:
+
+format the number with its plural form of unitx.
+
+then, if unity has a per-unit pattern, then we combine the formatted unit with the number with unity per-unit pattern.
+else, we use the composition per rule with the one of the unity , (some locale differe)
+
+This unit is caled Semi-Prebuilt Unit (I give this name)
+
+
+3. if unitx and unity are not pre-built units:
+ we compose unitx with the rules and the number,
+then, we compose the unity with rules, then glue them with per rule.
+
+this is a composed unit.
+
+4. if unitx or unity is a pre-built, but not all of them, the pre-built , we use what stated in number.2 for the pre-built part.
+
+if numerator is pre-built unit --> I called numerator-semi-prebuilt unit.
+
+if denominator is pre-built unit --> I called denominator-semi-prebuilt unit.
+
+
+
+This means, we need to have 4 types of stucts and the pre-built unit
+
+enum GeneralUnit {
+    PrebuiltUnit(PrebuiltUnit),
+    SemiPrebuiltUnit(SemiPrebuiltUnit),
+    NumeratorSemiPrebuiltUnit(NumeratorSemiPrebuiltUnit),
+    DenominatorSemiPrebuiltUnit(DenominatorSemiPrebuiltUnit),
+    ComposedUnit(ComposedUnit),
+}
+
+SemiPrebuiltUnit {
+    Numerator: PrebuiltUnit,
+    Denominator: PrebuiltUnit,
+}
+
+NumeratorSemiPrebuiltUnit {
+    Numerator: PrebuiltUnit,
+    Denominator: List<SingleUnit>,
+    ConstantDenominator: u64,
+}
+
+DenominatorSemiPrebuiltUnit {
+    Numerator: List<SingleUnit>,
+    Denominator: PrebuiltUnit,
+    ConstantNumerator: u64,
+}
+
+ComposedUnit {
+    Numerator: List<SingleUnit> ,
+    Denominator: List<SingleUnit>,
+    ConstantDenominator: u64,
+}
+
+Why this structure:
+1 . this structure will help a lot in the formatting of a generalUnit, based on each type, we can fastly format them. we know from each type, what kind of code to follow to format the units.
+
+
+
 
 ## Mixed Units
 TBD
