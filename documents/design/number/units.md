@@ -331,22 +331,27 @@ Notes:
 
 In CLDR's `root.xml`, 8 units have no patterns of their own. Each one points to another unit with an `<alias>`:
 
-| Unit | Falls back to |
+| Unit | Aliased to |
 | :--- | :--- |
 | `year-person`, `month-person`, `week-person`, `day-person` | `year`, `month`, `week`, `day` |
 | `foodcalorie` | `kilocalorie` |
 | `dot`, `dot-per-inch`, `dot-per-centimeter` | `pixel`, `pixel-per-inch`, `pixel-per-centimeter` |
 
-This is a fallback, not a rename. Both units are valid, and a locale can give the first unit its own patterns. For example, German has its own patterns for `day-person`. When a locale has none, the unit uses the patterns of the second unit.
+The alias gives the first unit the patterns of the second unit. It is not a rename: both units are valid.
 
-The problem is that cldr-json, which ICU4X reads, has no entry for the unit in that case. For example, in cldr-json 49 German has nothing for `year-person`. So ICU4X finds no data for it, although CLDR resolves it to `year`.
+In the CLDR 49 data, the 8 units are in two groups:
+
+- The four `-person` units: the alias is a replacement. The unit always uses the patterns of the pre-built unit it points to, because no locale has patterns for it that differ. `year-person`, `month-person`, and `week-person` have no entry in any locale. `day-person` has an entry in 161 locales: 139 have only the gender, and 22, such as German, repeat the long patterns of `day`. I think that is a bug in the CLDR data, and it needs to be solved in CLDR.
+- `foodcalorie` and the three `dot` units: the alias is a fallback. Most locales have their own patterns for these units, and they differ from the second unit. For example, English has `{0} Calories` for `foodcalorie` and `{0} kilocalories` for `kilocalorie`. 365 locales have patterns for `foodcalorie` that differ from the patterns of `kilocalorie`, and 385 to 423 locales have such patterns for each `dot` unit. The alias applies only in a locale that has no patterns for the unit.
+
+The problem for ICU4X is that cldr-json, which it reads, has no entry for a unit in a locale that has no patterns for it. For example, in cldr-json 49 German has nothing for `year-person`. So ICU4X finds no data for it, although CLDR resolves it to `year`.
 
 Two of these units, `year-person` and `month-person`, are in the unit preferences (usage `person-age`), and no locale has its own patterns for them today.
 
-**Solution.** Datagen follows the fallback when it writes the data:
+**Solution.** Datagen follows the alias when it writes the data:
 
-- The generator keeps the 8 fallbacks in its unit table. They are in CLDR's `root.xml`.
-- For each locale and width, if the unit has no patterns of its own, datagen writes its entry with the patterns of the unit it falls back to.
+- The generator keeps the 8 aliases in its unit table. They are in CLDR's `root.xml`.
+- For each locale and width, if the unit has no patterns of its own, datagen writes its entry with the patterns of the unit it is aliased to.
 - The unit keeps its own ID and its own constant, such as `Duration::YEAR_PERSON`. So nothing changes in the API when a locale adds its own patterns later.
 - When both units are in the same marker, the baked data stores the patterns once, because it removes duplicates inside one marker.
 
