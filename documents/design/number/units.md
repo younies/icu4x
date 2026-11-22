@@ -465,26 +465,33 @@ The code generator runs in two phases:
 
 ## Composed Units
 
-A composed unit is composed of other pre-built units. For example, `square-foot-per-hour` is composed of `square-foot` and `hour`.
+A composed unit has no CLDR entry of its own. It is formatted from the entries of its parts and the locale's combining patterns. For example, `square-foot-per-hour` has no entry, and it is formatted from `square-foot` and `hour`.
 
 Before the structure of a composed unit, this is how a unit is formatted in general.
 
 ### How a unit is formatted
 
-Take a unit `unitx-per-unity`. There are four cases:
+Take a unit `unitx-per-unity`, where `unitx` is the numerator and `unity` is the denominator. There are four cases:
 
-1. **`unitx-per-unity` is a pre-built unit.** It has its own CLDR entry.
-2. **`unitx` and `unity` are both pre-built units.** I call this a **semi-prebuilt unit**. We compose them with this rule:
-    1. Format the number with the pattern of `unitx` for the number's plural form.
-    2. If `unity` has a per-unit pattern, combine that result with the per-unit pattern of `unity`.
-    3. If not, use the locale's `per` pattern with the form `one` of `unity` (some locales differ).
-3. **Neither `unitx` nor `unity` is a pre-built unit.** This is a **composed unit**.
-    1. Compose `unitx` with the composition rules and the number.
-    2. Compose `unity` with the composition rules.
-    3. Join them with the `per` pattern.
-4. **Only one of `unitx` and `unity` is a pre-built unit.** The pre-built one is handled as in case 2.
-    - If the numerator is pre-built, I call it a **numerator-semi-prebuilt unit**.
-    - If the denominator is pre-built, I call it a **denominator-semi-prebuilt unit**.
+1. **`unitx-per-unity` is a pre-built unit.** It has its own CLDR entry, and we use it. Example: `kilometer-per-hour`.
+2. **`unitx` and `unity` are both pre-built units.** I call this a **semi-prebuilt unit**. Example: `square-foot-per-hour`.
+    1. Format the number with the pattern of `unitx` for the number's plural form: `{0} square feet` gives "3 square feet".
+    2. If `unity` has a per-unit pattern, put that result in it: `{0} per hour` gives "3 square feet per hour".
+    3. If not, use the locale's `per` pattern (`{0} per {1}`) with the singular name of `unity`. For example, 3 `newton-per-millimeter` is "3 newtons per millimeter".
+3. **Neither `unitx` nor `unity` is a pre-built unit.** This is a **composed unit**. Example: `kilogram-meter-per-square-second`.
+    1. Compose `unitx` with the number from its single units, with the locale's power, prefix, and `times` patterns: "3 kilogram-meters".
+    2. Compose the name of `unity` the same way: "square second".
+    3. Join them with the `per` pattern: "3 kilogram-meters per square second".
+4. **Only one of `unitx` and `unity` is a pre-built unit.** The pre-built one is handled as in case 2, and the other one as in case 3.
+    - If the numerator is pre-built, I call it a **numerator-semi-prebuilt unit**. Example: `foot-per-square-second`.
+    - If the denominator is pre-built, I call it a **denominator-semi-prebuilt unit**. Example: `kilogram-meter-per-second`.
+
+Notes on these steps:
+
+- **The number stays where the pattern of `unitx` puts it.** It isn't always first: for 3 `square-foot-per-hour`, Swahili has "futi 3 za mraba kwa saa" and Korean has "시간당 3제곱피트". About 7% of the unit patterns in CLDR don't start with `{0}`.
+- **The per-unit pattern has no plural forms.** A unit has one per width. Only 28 units have one, and they are the same units in every locale.
+- **The name of `unity` is singular.** CLDR has a rule for this per locale (`deriveComponent` for `per`), and today it gives the form `one` in every locale.
+- **A constant is only in the denominator**, right after `per`, as in `gallon-per-100-mile`. UTS #35 deprecates a constant in the numerator. With a constant, `unity` takes the plural form of the constant ("per 100 miles"), so its per-unit pattern can't be used.
 
 ### The structure of a composed unit
 
@@ -507,23 +514,40 @@ struct SemiPrebuiltUnit {
 struct NumeratorSemiPrebuiltUnit {
     numerator: PrebuiltUnit,
     denominator: Vec<SingleUnit>,
-    constant_denominator: u64,
+    constant_denominator: u64, // 0 when there is no constant
 }
 
 struct DenominatorSemiPrebuiltUnit {
     numerator: Vec<SingleUnit>,
     denominator: PrebuiltUnit,
-    constant_numerator: u64,
 }
 
 struct ComposedUnit {
     numerator: Vec<SingleUnit>,
     denominator: Vec<SingleUnit>,
-    constant_denominator: u64,
+    constant_denominator: u64, // 0 when there is no constant
 }
 ```
 
+- A denominator with a constant counts as not pre-built. So the constant is only in the two structs whose denominator is a list of single units. For example, `gallon-per-100-mile` is a `NumeratorSemiPrebuiltUnit`.
+- A unit with no `-per-` that isn't pre-built, such as `kilogram-meter`, is a `ComposedUnit` with an empty denominator.
+
 **Why this structure.** The type of the unit tells the formatter which steps to follow, so each kind has its own fast formatting code.
+
+The kind depends only on the unit and on CLDR's list of pre-built units, and not on the locale. So it is decided once, when the unit is created.
+
+**Open points**
+
+- **The category of `PrebuiltUnit`.** `PrebuiltUnit<C>` has the category in its type, and the two sides have different categories (`Area` and `Duration` in `square-foot-per-hour`). So these structs need two category parameters, or a pre-built unit type without the category.
+- **The name `ComposedUnit`.** In [Terminology](#terminology), a composed unit is any unit with no CLDR entry, which covers all four structs. Here `ComposedUnit` is only the kind where neither side is pre-built.
+- **A pattern with `{0}` in the middle, or with no `{0}`.** We need the name of a unit without the number in two places: for `unity` when it has no per-unit pattern, and for each single unit of a side that we compose. Some patterns have `{0}` in the middle (Swahili `square-foot` is `futi {0} ya mraba`), and some have none (the Arabic pattern of `second` for the form `one` is only the name). UTS #35 says to fail for the first, and doesn't cover the second. We need a rule for both.
+- **UTS #35's numbered steps place the number differently.** As written, they take `{0}` out of the pattern of `unitx` and put it back at the start or the end of the whole result. ICU keeps it where `unitx` has it, like the steps above. To confirm with CLDR.
+
+> **_NOTE:_** The checks against CLDR, UTS #35, and ICU in this section, and the open points, are from an AI assistant, and they need a review.
+
+> **Committee discussion**
+> - **Decision:** TBD
+> - **Notes:**
 
 ## Mixed Units
 TBD
