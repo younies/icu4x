@@ -467,46 +467,214 @@ Today, [`UnitsInfoV1`](https://github.com/unicode-org/icu4x/blob/main/components
 
 Because CLDR's pre-built units are a fixed set (`238` units in CLDR 49), datagen can precompute each unit's conversion to its base unit ahead of time. We assign a fixed `UnitId` to each canonical base dimension and to its reciprocal, and track those IDs in `units_info.json` so we never compare base-unit lists at runtime.
 
-Each unit's entry sits in `ConversionInfo`, looked up by `unit_id` as an auxiliary key (`DataMarkerAttributes`):
+Each unit's entry is a `ConversionInfo`, looked up by `unit_id` as an auxiliary key (`DataMarkerAttributes`). The first part below is the structure of an entry, and the second part is how the converter uses it.
+
+Each category gets its own locale-less marker (`LengthUnitsInfoV1`, `MassUnitsInfoV1`, etc.), using `attributes_domain = "units"` without `is_singleton = true` (matching [`TransliteratorRulesV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/transliterate/provider.rs#L32-L40), since `is_singleton = true` rejects attribute-keyed entries). A converter or formatter for category `C` then loads only the two requested `unit_id` entries from `C`'s marker.
+
+### The structure of the conversion data
+
+An entry says the base unit of its unit, and how the unit converts to that base unit. There are three kinds of conversion, and they are an enum inside the entry:
 
 ```rust
-pub struct ConversionInfo<'data> {
-    pub factor: IcuRatio,
-    pub offset: Option<IcuRatio>,
-    pub custom: Option<CustomConversion>, // set when the unit is converted by code, and not by `factor` and `offset`
+/// The entry of one pre-built unit.
+pub struct ConversionInfo {
     pub base_unit: UnitId,
     pub reciprocal_unit: UnitId, // ID of the reciprocal of `base_unit`
+    pub conversion: Conversion,  // how the unit converts to `base_unit`
 }
 
+/// The kinds of conversion from a unit to its base unit.
+#[non_exhaustive]
+pub enum Conversion {
+    /// `base = value * factor`
+    Factor(IcuRatio),
+    /// `base = value * factor + offset`
+    FactorAndOffset { factor: IcuRatio, offset: IcuRatio },
+    /// The conversion is code, and not a formula.
+    Custom(CustomConversion),
+}
+
+/// The custom conversions: one variant for each `special` value in CLDR.
 #[non_exhaustive]
 pub enum CustomConversion {
     Beaufort,
 }
 ```
 
-Each category gets its own locale-less marker (`LengthUnitsInfoV1`, `MassUnitsInfoV1`, etc.), using `attributes_domain = "units"` without `is_singleton = true` (matching [`TransliteratorRulesV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/transliterate/provider.rs#L32-L40), since `is_singleton = true` rejects attribute-keyed entries). A converter or formatter for category `C` then loads only the two requested `unit_id` entries from `C`'s marker.
+For example:
 
-To convert a value between two pre-built units in the same category, compare their base IDs:
+| Unit | `base_unit` | `conversion` |
+| :--- | :--- | :--- |
+| `foot` | `meter` | `Factor(0.3048)` |
+| `celsius` | `kelvin` | `FactorAndOffset { factor: 1, offset: 273.15 }` |
+| `fahrenheit` | `kelvin` | `FactorAndOffset { factor: 5/9, offset: 2298.35/9 }` |
+| `kilometer-per-hour` | `meter-per-second` | `Factor(1000/3600)` |
+| `beaufort` | `meter-per-second` | `Custom(Beaufort)` |
+| `mile-per-gallon` | `meter-per-cubic-meter` | `Factor(1609.344/0.003785411784)` |
+| `liter-per-100-kilometer` | `cubic-meter-per-meter` | `Factor(0.001/100000)` |
 
-- **Custom (`custom` is set on `info1` or `info2`, and `info1.base_unit == info2.base_unit`):** Convert in two steps through the base unit: from the first unit to the base unit, and then from the base unit to the second unit. Each step uses the unit's custom code, or its `factor` and `offset` when `custom` isn't set (such as `beaufort` and `kilometer-per-hour`). See "Custom conversions" below.
-- **Proportional or offset (`info1.base_unit == info2.base_unit`):** Multiply by `info1.factor / info2.factor`, and add `(offset1 - offset2) / info2.factor` when `offset` is set (such as `celsius` and `fahrenheit`).
-- **Reciprocal (`info1.base_unit == info2.reciprocal_unit`):** Compute `1 / (value * info1.factor * info2.factor)` (such as `mile-per-gallon` and `liter-per-100-kilometer`, or `ohm` and `siemens`).
+- **An entry has one kind only.** CLDR doesn't allow `special` together with `factor` and `offset`, and the enum says the same.
+- **A custom conversion has no factor.** Its entry holds only the name of the conversion, such as `Custom(Beaufort)`. The code has two functions for each name: from the unit to its base unit, and back.
+- **A new `special` value in CLDR** needs a new variant and its two functions. Until then the unit gets no entry, so converting it returns an error, and not a wrong result (as proposed in [#8674](https://github.com/unicode-org/icu4x/pull/8674)).
+
+> **_NOTE:_** `exactness` (`Exact` vs `Approximate`) and zero-copy byte encoding for `IcuRatio` follow today's [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86). The stored entry holds the kind as a tag without fields next to those bytes, because `#[zerovec::make_ule]` doesn't take an enum with fields.
+
+The converter has an enum too, for the kinds of conversion between two units. It is today's [`UnitsConverterInner`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/converter.rs#L80) with a `Custom` kind added:
+
+```rust
+/// The kinds of conversion between two units.
+enum UnitsConverterInner {
+    /// `value * factor`
+    Proportional { factor: IcuRatio },
+    /// `1 / (value * factor)`
+    Reciprocal { factor: IcuRatio },
+    /// `value * factor + offset`
+    Offset { factor: IcuRatio, offset: IcuRatio },
+    /// New: two steps through the base unit, where one step or both are custom code.
+    Custom { from: Conversion, to: Conversion },
+}
+```
+
+### How the conversion works in the code
+
+To convert a value between two pre-built units in the same category, the converter is built once from the two entries. It compares their base IDs and the kinds of their conversions. Here `f1` and `o1` are the factor and the offset of the first unit, `f2` and `o2` are those of the second unit, and an offset that isn't there is 0:
+
+- **Proportional (`info1.base_unit == info2.base_unit`, and both entries are `Factor`):** Multiply by `f1 / f2` (such as `foot` and `meter`).
+- **Offset (`info1.base_unit == info2.base_unit`, and an entry is `FactorAndOffset`):** Multiply by `f1 / f2`, and add `(o1 - o2) / f2` (such as `celsius` and `fahrenheit`).
+- **Custom (`info1.base_unit == info2.base_unit`, and an entry is `Custom`):** Convert in two steps through the base unit: from the first unit to the base unit, and then from the base unit to the second unit. A step uses the unit's custom code, or its factor and offset (such as `beaufort` and `kilometer-per-hour`). See "Custom conversions" below.
+- **Reciprocal (`info1.base_unit == info2.reciprocal_unit`, and both entries are `Factor`):** Compute `1 / (value * f1 * f2)` (such as `mile-per-gallon` and `liter-per-100-kilometer`, or `ohm` and `siemens`).
 - **Otherwise:** Return an error. Units in the same CLDR category are not always convertible (`duration` splits `year` and `month` from `second` and `night`, `electric` has 6 groups, `concentr` has 5).
-
-An example of each case:
-
-| Case | Conversion | Entries of the two units | Calculation |
-| :--- | :--- | :--- | :--- |
-| Proportional | 3 `foot` to `meter` | Base unit `meter` for both; factors `0.3048` and `1` | `3 * 0.3048 / 1` is 0.9144 |
-| Offset | 100 `celsius` to `fahrenheit` | Base unit `kelvin` for both; factors `1` and `5/9`; offsets `273.15` and `2298.35/9` | `100 * 1 / (5/9) + (273.15 - 2298.35/9) / (5/9)` is 212 |
-| Reciprocal | 30 `mile-per-gallon` to `liter-per-100-kilometer` | Base units `meter-per-cubic-meter` and `cubic-meter-per-meter`; factors `1609.344/0.003785411784` and `0.001/100000` | `1 / (30 * (1609.344/0.003785411784) * (0.001/100000))` is about 7.84 |
-| Custom | 5 `beaufort` to `kilometer-per-hour` | Base unit `meter-per-second` for both; `custom` is `Beaufort`; factor `1000/3600` | 5 `beaufort` is 9.4 `meter-per-second`, and `9.4 / (1000/3600)` is 33.84 |
 
 > **_NOTE:_** Check `info1.base_unit == info2.base_unit` before `info1.base_unit == info2.reciprocal_unit` so dimensionless units (`percent`, `radian`), whose base and reciprocal are the same, do not match as reciprocal. Alternatively, `reciprocal_unit` can be `Option<UnitId>`.
 
-> **_NOTE:_** Check `custom` before the other cases. A unit with a custom conversion has the same base unit as the other units of its dimension (`beaufort` and `kilometer-per-hour` both have `meter-per-second`), so it would match as proportional.
+A sketch of the code:
 
-> **_NOTE:_** `exactness` (`Exact` vs `Approximate`) and zero-copy byte encoding for `IcuRatio` follow today's [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86).
+```rust
+impl UnitsConverterInner {
+    /// Picks the kind of conversion from the entries of the two units.
+    fn try_new(from: &ConversionInfo, to: &ConversionInfo) -> Option<Self> {
+        if from.base_unit == to.base_unit {
+            return Some(match (&from.conversion, &to.conversion) {
+                (Conversion::Factor(f1), Conversion::Factor(f2)) => Self::Proportional { factor: f1 / f2 },
+                (Conversion::Custom(_), _) | (_, Conversion::Custom(_)) => {
+                    Self::Custom { from: from.conversion.clone(), to: to.conversion.clone() }
+                }
+                // An offset on one side, or on both.
+                (c1, c2) => {
+                    let ((f1, o1), (f2, o2)) = (c1.factor_and_offset()?, c2.factor_and_offset()?);
+                    Self::Offset { factor: f1 / f2, offset: (o1 - o2) / f2 }
+                }
+            });
+        }
+        if from.base_unit == to.reciprocal_unit {
+            if let (Conversion::Factor(f1), Conversion::Factor(f2)) = (&from.conversion, &to.conversion) {
+                return Some(Self::Reciprocal { factor: f1 * f2 });
+            }
+        }
+        None
+    }
+
+    /// Converts a value. Each kind has its own formula.
+    fn convert(&self, value: f64) -> f64 {
+        match self {
+            Self::Proportional { factor } => value * factor,
+            Self::Reciprocal { factor } => 1.0 / (value * factor),
+            Self::Offset { factor, offset } => value * factor + offset,
+            Self::Custom { from, to } => to.from_base(from.to_base(value)),
+        }
+    }
+}
+```
+
+For example, for `beaufort` to `kilometer-per-hour`:
+
+```rust
+// `beaufort` and `kilometer_per_hour` are the two entries, loaded by their unit IDs.
+let converter = UnitsConverterInner::try_new(&beaufort, &kilometer_per_hour)?; // the `Custom` kind
+let result = converter.convert(5.0); // 33.84
+```
+
+An example of each kind, with the converter that is built:
+
+| Conversion | Converter | Calculation | Result |
+| :--- | :--- | :--- | :--- |
+| 3 `foot` to `meter` | `Proportional { factor: 0.3048 }` | `3 * 0.3048` | 0.9144 |
+| 100 `celsius` to `fahrenheit` | `Offset { factor: 9/5, offset: 32 }` | `100 * 9/5 + 32` | 212 |
+| 30 `mile-per-gallon` to `liter-per-100-kilometer` | `Reciprocal { factor: (1609.344/0.003785411784) * (0.001/100000) }` | `1 / (30 * factor)` | About 7.84 |
+| 5 `beaufort` to `kilometer-per-hour` | `Custom { from: Custom(Beaufort), to: Factor(1000/3600) }` | 5 `beaufort` is 9.4 `meter-per-second`, and `9.4 / (1000/3600)` | 33.84 |
+
+<details>
+<summary>The rest of the sketch: the steps through the base unit, and the code for <code>beaufort</code></summary>
+
+```rust
+impl Conversion {
+    /// The factor and the offset of a unit that has a formula. The offset is 0 when there is none.
+    fn factor_and_offset(&self) -> Option<(f64, f64)> {
+        match self {
+            Self::Factor(factor) => Some((*factor, 0.0)),
+            Self::FactorAndOffset { factor, offset } => Some((*factor, *offset)),
+            Self::Custom(_) => None,
+        }
+    }
+
+    /// From the unit to its base unit.
+    fn to_base(&self, value: f64) -> f64 {
+        match self {
+            Self::Factor(factor) => value * factor,
+            Self::FactorAndOffset { factor, offset } => value * factor + offset,
+            Self::Custom(custom) => custom.to_base(value),
+        }
+    }
+
+    /// From the base unit to the unit.
+    fn from_base(&self, base: f64) -> f64 {
+        match self {
+            Self::Factor(factor) => base / factor,
+            Self::FactorAndOffset { factor, offset } => (base - offset) / factor,
+            Self::Custom(custom) => custom.from_base(base),
+        }
+    }
+}
+
+impl CustomConversion {
+    /// From the unit to its base unit.
+    fn to_base(self, value: f64) -> f64 {
+        match self {
+            Self::Beaufort => beaufort_to_base(value),
+        }
+    }
+
+    /// From the base unit to the unit.
+    fn from_base(self, base: f64) -> f64 {
+        match self {
+            Self::Beaufort => base_to_beaufort(base),
+        }
+    }
+}
+
+/// The lowest speed of each Beaufort number, 0 to 17, in meters per second.
+/// The last value ends the range of 17, so that 17 has a middle too.
+const BEAUFORT_LOWEST_SPEEDS: [f64; 19] = [
+    0.0, 0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7, 36.9, 41.4, 46.1, 51.1, 55.8, 61.4,
+];
+
+/// From `beaufort` to `meter-per-second`: the middle of the range of the nearest number.
+fn beaufort_to_base(value: f64) -> f64 {
+    let number = (value.abs().round() as usize).min(17);
+    (BEAUFORT_LOWEST_SPEEDS[number] + BEAUFORT_LOWEST_SPEEDS[number + 1]) / 2.0
+}
+
+/// From `meter-per-second` to `beaufort`: the number of the range that holds the speed.
+fn base_to_beaufort(speed: f64) -> f64 {
+    let speed = speed.abs();
+    let number = BEAUFORT_LOWEST_SPEEDS[..18].iter().rposition(|lowest| *lowest <= speed).unwrap_or(0);
+    number as f64
+}
+```
+
+The sketch uses `f64` for the values and treats a factor as a plain number, to stay short. Today's converter is generic over the number type, so the custom functions need a version for each number type.
+
+</details>
 
 ### Custom conversions
 
@@ -523,10 +691,9 @@ The Beaufort scale is a list of whole numbers, and each number stands for a rang
 
 We do the same in ICU4X:
 
-- The data entry of the unit says only which custom conversion it has (`CustomConversion::Beaufort`). Its `factor` and `offset` aren't used, because CLDR doesn't allow `special` together with them.
 - The table and the two functions are in code, one pair of functions for each `CustomConversion`. CLDR doesn't have the table today.
 - The result in `beaufort` is always a whole number, so a conversion to `beaufort` and back doesn't give the first value: 10 `meter-per-second` is 5 `beaufort`, and 5 `beaufort` is 9.4 `meter-per-second`.
-- The simple-unit data in `UnitsInfoV1` needs the same field. Today ICU4X has no code for `beaufort`: CLDR gives it no `factor`, so its data entry gets the factor 1 ([#8673](https://github.com/unicode-org/icu4x/issues/8673)).
+- The simple-unit data in `UnitsInfoV1` needs the same `Custom` kind. Today ICU4X has no code for `beaufort`: CLDR gives it no `factor`, so its data entry gets the factor 1 ([#8673](https://github.com/unicode-org/icu4x/issues/8673)).
 
 **Example: 5 `beaufort` to `kilometer-per-hour`**
 
@@ -548,41 +715,7 @@ In the other direction, for 36 `kilometer-per-hour` to `beaufort`:
 
 A speed that is exactly the lowest speed of a number belongs to that number: 8.0 `meter-per-second` is 5 `beaufort`. ICU4J does this. The ICU4C function returns the number below for 6 of the 18 lowest speeds (4 for 8.0). To confirm with ICU.
 
-<details>
-<summary>A sketch of the code for <code>beaufort</code></summary>
-
-```rust
-/// The lowest speed of each Beaufort number, 0 to 17, in meters per second.
-/// The last value ends the range of 17, so that 17 has a middle too.
-const BEAUFORT_LOWEST_SPEEDS: [f64; 19] = [
-    0.0, 0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7, 36.9, 41.4, 46.1, 51.1, 55.8, 61.4,
-];
-
-/// From `beaufort` to `meter-per-second`: the middle of the range of the nearest number.
-fn beaufort_to_base(value: f64) -> f64 {
-    let number = (value.abs().round() as usize).min(17);
-    (BEAUFORT_LOWEST_SPEEDS[number] + BEAUFORT_LOWEST_SPEEDS[number + 1]) / 2.0
-}
-
-/// From `meter-per-second` to `beaufort`: the number of the range that holds the speed.
-fn base_to_beaufort(speed: f64) -> f64 {
-    let speed = speed.abs();
-    let number = BEAUFORT_LOWEST_SPEEDS[..18].iter().rposition(|lowest| *lowest <= speed).unwrap_or(0);
-    number as f64
-}
-
-/// The custom case for `beaufort` to `kilometer-per-hour`: two steps through the base unit.
-fn beaufort_to_kilometer_per_hour(value: f64) -> f64 {
-    let base = beaufort_to_base(value); // for 5: 9.4 meter-per-second
-    base / (1000.0 / 3600.0) // the factor of kilometer-per-hour; for 5: 33.84
-}
-```
-
-The sketch uses `f64` to stay short. The values in the table are the ones ICU uses.
-
-</details>
-
-> **_NOTE:_** The `custom` field, the `CustomConversion` enum, and the examples in this section are from an AI assistant, and they need a review.
+> **_NOTE:_** The `Conversion` and `CustomConversion` enums, the `Custom` kind of the converter, and the examples in this section are from an AI assistant, and they need a review.
 
 > **Committee discussion**
 > - **Decision:** TBD
