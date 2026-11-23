@@ -473,8 +473,14 @@ Each unit's entry sits in `ConversionInfo`, looked up by `unit_id` as an auxilia
 pub struct ConversionInfo<'data> {
     pub factor: IcuRatio,
     pub offset: Option<IcuRatio>,
+    pub custom: Option<CustomConversion>, // set when the unit is converted by code, and not by `factor` and `offset`
     pub base_unit: UnitId,
     pub reciprocal_unit: UnitId, // ID of the reciprocal of `base_unit`
+}
+
+#[non_exhaustive]
+pub enum CustomConversion {
+    Beaufort,
 }
 ```
 
@@ -482,13 +488,38 @@ Each category gets its own locale-less marker (`LengthUnitsInfoV1`, `MassUnitsIn
 
 To convert a value between two pre-built units in the same category, compare their base IDs:
 
+- **Custom (`custom` is set on `info1` or `info2`, and `info1.base_unit == info2.base_unit`):** Convert in two steps through the base unit: from the first unit to the base unit, and then from the base unit to the second unit. Each step uses the unit's custom code, or its `factor` and `offset` when `custom` isn't set (such as `beaufort` and `kilometer-per-hour`). See "Custom conversions" below.
 - **Proportional or offset (`info1.base_unit == info2.base_unit`):** Multiply by `info1.factor / info2.factor`, and add `(offset1 - offset2) / info2.factor` when `offset` is set (such as `celsius` and `fahrenheit`).
 - **Reciprocal (`info1.base_unit == info2.reciprocal_unit`):** Compute `1 / (value * info1.factor * info2.factor)` (such as `mile-per-gallon` and `liter-per-100-kilometer`, or `ohm` and `siemens`).
-- **Otherwise:** Return an error. Units in the same CLDR category are not always convertible (`duration` splits `year` and `month` from `second` and `night`, `electric` has 6 groups, `concentr` has 5), and special units like `beaufort` (`speed`) have no rational conversion data.
+- **Otherwise:** Return an error. Units in the same CLDR category are not always convertible (`duration` splits `year` and `month` from `second` and `night`, `electric` has 6 groups, `concentr` has 5).
 
 > **_NOTE:_** Check `info1.base_unit == info2.base_unit` before `info1.base_unit == info2.reciprocal_unit` so dimensionless units (`percent`, `radian`), whose base and reciprocal are the same, do not match as reciprocal. Alternatively, `reciprocal_unit` can be `Option<UnitId>`.
 
+> **_NOTE:_** Check `custom` before the other cases. A unit with a custom conversion has the same base unit as the other units of its dimension (`beaufort` and `kilometer-per-hour` both have `meter-per-second`), so it would match as proportional.
+
 > **_NOTE:_** `exactness` (`Exact` vs `Approximate`) and zero-copy byte encoding for `IcuRatio` follow today's [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86).
+
+### Custom conversions
+
+CLDR has conversions that a factor and an offset can't describe. Such a unit has `special` in place of `factor` and `offset` ([UTS #35, Unit Conversion](https://www.unicode.org/reports/tr35/tr35-info.html#Unit_Conversion)). Today the only one is `beaufort`:
+
+```xml
+<convertUnit source='beaufort' baseUnit='meter-per-second' special='beaufort' systems="metric_adjacent"/>
+```
+
+The Beaufort scale is a list of whole numbers, and each number stands for a range of wind speeds. ICU has specific code for it ([`units_converter.cpp`](https://github.com/unicode-org/icu/blob/main/icu4c/source/i18n/units_converter.cpp)): a table with the lowest speed of each number from 0 to 17, in meters per second (`minMetersPerSecForBeaufort`), and two functions:
+
+- **From `beaufort` to the base unit (`scaleToBase`):** Round the value to the nearest whole number, and return the middle of its range. For example, 5 `beaufort` is 9.4 `meter-per-second`. A value above 17 is treated as 17.
+- **From the base unit to `beaufort` (`baseToScale`):** Find the range that holds the speed, and return its number. For example, 10 `meter-per-second` is 5 `beaufort`.
+
+We do the same in ICU4X:
+
+- The data entry of the unit says only which custom conversion it has (`CustomConversion::Beaufort`). Its `factor` and `offset` aren't used, because CLDR doesn't allow `special` together with them.
+- The table and the two functions are in code, one pair of functions for each `CustomConversion`. CLDR doesn't have the table today.
+- The result in `beaufort` is always a whole number, so a conversion to `beaufort` and back doesn't give the first value: 10 `meter-per-second` is 5 `beaufort`, and 5 `beaufort` is 9.4 `meter-per-second`.
+- The simple-unit data in `UnitsInfoV1` needs the same field. Today ICU4X has no code for `beaufort`: CLDR gives it no `factor`, so its data entry gets the factor 1 ([#8673](https://github.com/unicode-org/icu4x/issues/8673)).
+
+> **_NOTE:_** The `custom` field and the `CustomConversion` enum are a suggestion from an AI assistant, and they need a review.
 
 > **Committee discussion**
 > - **Decision:** TBD
