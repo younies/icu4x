@@ -493,6 +493,15 @@ To convert a value between two pre-built units in the same category, compare the
 - **Reciprocal (`info1.base_unit == info2.reciprocal_unit`):** Compute `1 / (value * info1.factor * info2.factor)` (such as `mile-per-gallon` and `liter-per-100-kilometer`, or `ohm` and `siemens`).
 - **Otherwise:** Return an error. Units in the same CLDR category are not always convertible (`duration` splits `year` and `month` from `second` and `night`, `electric` has 6 groups, `concentr` has 5).
 
+An example of each case:
+
+| Case | Conversion | Entries of the two units | Calculation |
+| :--- | :--- | :--- | :--- |
+| Proportional | 3 `foot` to `meter` | Base unit `meter` for both; factors `0.3048` and `1` | `3 * 0.3048 / 1` is 0.9144 |
+| Offset | 100 `celsius` to `fahrenheit` | Base unit `kelvin` for both; factors `1` and `5/9`; offsets `273.15` and `2298.35/9` | `100 * 1 / (5/9) + (273.15 - 2298.35/9) / (5/9)` is 212 |
+| Reciprocal | 30 `mile-per-gallon` to `liter-per-100-kilometer` | Base units `meter-per-cubic-meter` and `cubic-meter-per-meter`; factors `1609.344/0.003785411784` and `0.001/100000` | `1 / (30 * (1609.344/0.003785411784) * (0.001/100000))` is about 7.84 |
+| Custom | 5 `beaufort` to `kilometer-per-hour` | Base unit `meter-per-second` for both; `custom` is `Beaufort`; factor `1000/3600` | 5 `beaufort` is 9.4 `meter-per-second`, and `9.4 / (1000/3600)` is 33.84 |
+
 > **_NOTE:_** Check `info1.base_unit == info2.base_unit` before `info1.base_unit == info2.reciprocal_unit` so dimensionless units (`percent`, `radian`), whose base and reciprocal are the same, do not match as reciprocal. Alternatively, `reciprocal_unit` can be `Option<UnitId>`.
 
 > **_NOTE:_** Check `custom` before the other cases. A unit with a custom conversion has the same base unit as the other units of its dimension (`beaufort` and `kilometer-per-hour` both have `meter-per-second`), so it would match as proportional.
@@ -509,8 +518,8 @@ CLDR has conversions that a factor and an offset can't describe. Such a unit has
 
 The Beaufort scale is a list of whole numbers, and each number stands for a range of wind speeds. ICU has specific code for it ([`units_converter.cpp`](https://github.com/unicode-org/icu/blob/main/icu4c/source/i18n/units_converter.cpp)): a table with the lowest speed of each number from 0 to 17, in meters per second (`minMetersPerSecForBeaufort`), and two functions:
 
-- **From `beaufort` to the base unit (`scaleToBase`):** Round the value to the nearest whole number, and return the middle of its range. For example, 5 `beaufort` is 9.4 `meter-per-second`. A value above 17 is treated as 17.
-- **From the base unit to `beaufort` (`baseToScale`):** Find the range that holds the speed, and return its number. For example, 10 `meter-per-second` is 5 `beaufort`.
+- **From `beaufort` to the base unit (`scaleToBase`):** Round the value to the nearest whole number, and return the middle of its range. A value above 17 is treated as 17.
+- **From the base unit to `beaufort` (`baseToScale`):** Find the range that holds the speed, and return its number.
 
 We do the same in ICU4X:
 
@@ -519,7 +528,61 @@ We do the same in ICU4X:
 - The result in `beaufort` is always a whole number, so a conversion to `beaufort` and back doesn't give the first value: 10 `meter-per-second` is 5 `beaufort`, and 5 `beaufort` is 9.4 `meter-per-second`.
 - The simple-unit data in `UnitsInfoV1` needs the same field. Today ICU4X has no code for `beaufort`: CLDR gives it no `factor`, so its data entry gets the factor 1 ([#8673](https://github.com/unicode-org/icu4x/issues/8673)).
 
-> **_NOTE:_** The `custom` field and the `CustomConversion` enum are a suggestion from an AI assistant, and they need a review.
+**Example: 5 `beaufort` to `kilometer-per-hour`**
+
+Part of the table:
+
+| Beaufort number | Lowest speed, in `meter-per-second` |
+| :--- | :--- |
+| 4 | 5.5 |
+| 5 | 8.0 |
+| 6 | 10.8 |
+
+1. `beaufort` has a custom conversion, so its code converts the value to the base unit. The range of 5 is from 8.0 to 10.8, and its middle is 9.4 `meter-per-second`.
+2. `kilometer-per-hour` has the factor `1000/3600`. So the result is `9.4 / (1000/3600)`, which is 33.84 `kilometer-per-hour`.
+
+In the other direction, for 36 `kilometer-per-hour` to `beaufort`:
+
+1. The factor gives the base unit: `36 * (1000/3600)` is 10 `meter-per-second`.
+2. `beaufort` has a custom conversion, so its code converts from the base unit. 10 is in the range from 8.0 to 10.8, so the result is 5 `beaufort`.
+
+A speed that is exactly the lowest speed of a number belongs to that number: 8.0 `meter-per-second` is 5 `beaufort`. ICU4J does this. The ICU4C function returns the number below for 6 of the 18 lowest speeds (4 for 8.0). To confirm with ICU.
+
+<details>
+<summary>A sketch of the code for <code>beaufort</code></summary>
+
+```rust
+/// The lowest speed of each Beaufort number, 0 to 17, in meters per second.
+/// The last value ends the range of 17, so that 17 has a middle too.
+const BEAUFORT_LOWEST_SPEEDS: [f64; 19] = [
+    0.0, 0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7, 36.9, 41.4, 46.1, 51.1, 55.8, 61.4,
+];
+
+/// From `beaufort` to `meter-per-second`: the middle of the range of the nearest number.
+fn beaufort_to_base(value: f64) -> f64 {
+    let number = (value.abs().round() as usize).min(17);
+    (BEAUFORT_LOWEST_SPEEDS[number] + BEAUFORT_LOWEST_SPEEDS[number + 1]) / 2.0
+}
+
+/// From `meter-per-second` to `beaufort`: the number of the range that holds the speed.
+fn base_to_beaufort(speed: f64) -> f64 {
+    let speed = speed.abs();
+    let number = BEAUFORT_LOWEST_SPEEDS[..18].iter().rposition(|lowest| *lowest <= speed).unwrap_or(0);
+    number as f64
+}
+
+/// The custom case for `beaufort` to `kilometer-per-hour`: two steps through the base unit.
+fn beaufort_to_kilometer_per_hour(value: f64) -> f64 {
+    let base = beaufort_to_base(value); // for 5: 9.4 meter-per-second
+    base / (1000.0 / 3600.0) // the factor of kilometer-per-hour; for 5: 33.84
+}
+```
+
+The sketch uses `f64` to stay short. The values in the table are the ones ICU uses.
+
+</details>
+
+> **_NOTE:_** The `custom` field, the `CustomConversion` enum, and the examples in this section are from an AI assistant, and they need a review.
 
 > **Committee discussion**
 > - **Decision:** TBD
