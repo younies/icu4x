@@ -463,32 +463,32 @@ The code generator runs in two phases:
 
 ## Pre-built Unit Conversion
 
-Today, [`UnitsInfoV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L21) stores one flat table of [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86) entries for simple units, keyed by simple unit ID. At runtime, `ConverterFactory` expands each unit into its constituent `basic_units`, compares base-unit power maps to detect proportional or reciprocal relationships, and combines factors and SI prefixes. We will keep this general marker for simple units (used for general and composed unit conversion; it may be removed in the future) alongside the new categorized pre-built markers below.
+Today, [`UnitsInfoV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L21) stores [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86) for simple units, and `ConverterFactory` expands units into base-unit power maps at runtime. We will keep this general marker for simple units (used for general and composed units, and possibly removed later) alongside a new set of per-category markers for pre-built units.
 
-Because pre-built units are a fixed per-release set (`238` units in CLDR 49), datagen can precompute each pre-built unit's direct conversion data to its canonical base unit, keyed by the unit's `u16` ID as an auxiliary key (`DataMarkerAttributes`). To make convertibility and reciprocal checks both readable and O(1) without shipping `SingleUnit` lists or comparing power maps at runtime, we also assign a fixed `UnitId` to every canonical base unit expression and to its reciprocal, and keep those IDs stable over time in `units_info.json`.
+Because CLDR's pre-built units are a fixed set (`238` units in CLDR 49), datagen can precompute each unit's conversion to its base unit ahead of time. We assign a fixed `UnitId` to each canonical base dimension and to its reciprocal, and track those IDs in `units_info.json` so we never compare base-unit lists at runtime.
 
-Each pre-built unit's entry is stored directly in a `ConversionInfo` struct keyed by `unit_id` in `DataMarkerAttributes`:
+Each unit's entry sits in `ConversionInfo`, looked up by `unit_id` as an auxiliary key (`DataMarkerAttributes`):
 
 ```rust
 pub struct ConversionInfo<'data> {
-    pub factor: IcuRatio, // exact rational factor (num / den + sign)
+    pub factor: IcuRatio,
     pub offset: Option<IcuRatio>,
     pub base_unit: UnitId,
     pub reciprocal_unit: UnitId, // ID of the reciprocal of `base_unit`
 }
 ```
 
-Alongside `UnitsInfoV1`, we add locale-less per-category markers generated for each category, such as `LengthUnitsInfoV1` and `MassUnitsInfoV1` (under a shared `CategorizedUnitsInfo` / `<Category>UnitsInfoV1` pattern). Each marker sets `attributes_domain = "units"` without `is_singleton = true` (since singletons only allow one payload with no attributes, while `attributes_domain` with no locale allows keying by `unit_id`, as [`TransliteratorRulesV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/transliterate/provider.rs#L32-L40) does). A converter or cascading/smart formatter for category `C` loads only `C`'s marker and looks up only the needed `unit_id` attributes, with zero data cost for other categories and zero locale multiplication.
+Each category gets its own locale-less marker (`LengthUnitsInfoV1`, `MassUnitsInfoV1`, etc.), using `attributes_domain = "units"` without `is_singleton = true` (matching [`TransliteratorRulesV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/transliterate/provider.rs#L32-L40), since `is_singleton = true` rejects attribute-keyed entries). A converter or formatter for category `C` then loads only the two requested `unit_id` entries from `C`'s marker.
 
-To convert a value between two pre-built units in the same category, we load their `ConversionInfo` entries by `unit_id` attribute and compare their base IDs:
+To convert a value between two pre-built units in the same category, compare their base IDs:
 
-- **Proportional (or offset):** If `info1.base_unit == info2.base_unit`, convert with `value * (info1.factor / info2.factor)`, adding `(offset1 - offset2) / info2.factor` when `offset` is `Some` (such as `celsius` and `fahrenheit`).
-- **Reciprocal:** Else if `info1.base_unit == info2.reciprocal_unit`, convert with `1 / (value * info1.factor * info2.factor)` (such as `mile-per-gallon` and `liter-per-100-kilometer` in `consumption`, or `ohm` and `siemens` in `electric`).
-- **Not convertible:** Otherwise return an error. Being in the same CLDR category does not guarantee convertibility (in CLDR 49, `duration` separates calendar units like `year` and `month` from `second`..`week` and `night`, `electric` has 6 incompatible groups, `concentr` has 5, etc.), and special nonlinear units such as `beaufort` (`speed`) have no rational conversion entry.
+- **Proportional or offset (`info1.base_unit == info2.base_unit`):** Multiply by `info1.factor / info2.factor`, and add `(offset1 - offset2) / info2.factor` when `offset` is set (such as `celsius` and `fahrenheit`).
+- **Reciprocal (`info1.base_unit == info2.reciprocal_unit`):** Compute `1 / (value * info1.factor * info2.factor)` (such as `mile-per-gallon` and `liter-per-100-kilometer`, or `ohm` and `siemens`).
+- **Otherwise:** Return an error. Units in the same CLDR category are not always convertible (`duration` splits `year` and `month` from `second` and `night`, `electric` has 6 groups, `concentr` has 5), and special units like `beaufort` (`speed`) have no rational conversion data.
 
-> **_NOTE:_** Checking `info1.base_unit == info2.base_unit` before `info1.base_unit == info2.reciprocal_unit` prevents dimensionless units (`percent`, `radian`), whose base unit and reciprocal are identical (`1`), from matching as reciprocal. Alternatively, `reciprocal_unit` can be `Option<UnitId>` (`None` when dimensionless or equal to `base_unit`).
+> **_NOTE:_** Check `info1.base_unit == info2.base_unit` before `info1.base_unit == info2.reciprocal_unit` so dimensionless units (`percent`, `radian`), whose base and reciprocal are the same, do not match as reciprocal. Alternatively, `reciprocal_unit` can be `Option<UnitId>`.
 
-> **_NOTE:_** `exactness` (`Exact` vs `Approximate`) and zero-copy encoding details (such as `VarZeroVec` / byte-slice representation for `IcuRatio` numerator and denominator) match today's [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86).
+> **_NOTE:_** `exactness` (`Exact` vs `Approximate`) and zero-copy byte encoding for `IcuRatio` follow today's [`ConversionInfo`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/units/provider.rs#L86).
 
 > **Committee discussion**
 > - **Decision:** TBD
