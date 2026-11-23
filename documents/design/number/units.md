@@ -461,6 +461,17 @@ The code generator runs in two phases:
 > - **Decision:** TBD
 > - **Notes:**
 
+## Pre-built Unit Conversion
+
+TBD
+
+## Cascading Pre-built Units (example: `foot-and-inch`)
+
+TBD
+
+## Smart Pre-built Units
+
+TBD
 
 
 ## Composed Units
