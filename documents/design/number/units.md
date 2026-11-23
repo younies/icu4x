@@ -461,6 +461,99 @@ The code generator runs in two phases:
 > - **Decision:** TBD
 > - **Notes:**
 
+## Single Units
+
+A single unit is a simple unit with an optional prefix and an optional power: `meter`, `kilometer`, `square-kilometer`. A composed unit is made of single units. So before the composed units, this section says how one single unit inside a composed unit is formatted, and how we represent it.
+
+### How a single unit is formatted
+
+UTS #35 ([Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#compound-units)) builds a single unit from three kinds of data:
+
+| Data | Example (English, long) |
+| :--- | :--- |
+| The pattern of a unit | `{0} meters` |
+| The prefix pattern | `kilo{0}` |
+| The power pattern | `square {0}` |
+
+The numbered steps of UTS #35 always go down to the simple unit: they take off the power and the prefix, take the name from the simple unit's pattern, and put it in the prefix pattern and then in the power pattern. This is step 3 below.
+
+UTS #35 then adds a rule ([Precomposed Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#precomposed-compound-units)): "At each point in the process, if there is a precomposed form for a segment of the unitId, then that precomposed form should be used instead." Its example is `square-kilometer`, which is step 1 below.
+
+Step 2 is not written out in UTS #35. It is our reading of the same rule, at the point after the power is taken off: the rest of the unit, such as `millimeter`, has its own entry. To confirm with CLDR.
+
+So we look for the largest pre-built part:
+
+1. **The whole single unit is pre-built.** Use its pattern. For 3 `square-kilometer`: `{0} square kilometers`.
+2. **The unit without its power is pre-built.** Take the name from its pattern, and put the name in the power pattern. For 3 `cubic-millimeter`: `{0} millimeters` and `cubic {0}` give `{0} cubic millimeters`.
+3. **Only the simple unit is pre-built.** A simple unit always is. Take the name from its pattern, put it in the prefix pattern, and then in the power pattern if there is a power. For 3 `square-hectometer`: `{0} meters`, `hecto{0}`, and `square {0}` give `{0} square hectometers`.
+
+The result is a pattern for one plural form. The Composed Units section says how the patterns of several single units are joined, and where the number goes.
+
+In the long width, when the prefix or power pattern has no space, UTS #35 lowercases the name first: German `Quadrat{0}` and `Sekunden` give `Quadratsekunden`.
+
+The largest pre-built part matters, because a unit that is built from its simple unit can read differently from its own entry:
+
+| Unit | Locale and width | Its own entry | Built from the simple unit |
+| :--- | :--- | :--- | :--- |
+| `kilometer` | Spanish, long | kilómetros | kilometros |
+| `kilometer` | Chinese, long | 公里 | 千米 |
+| `square-foot` | English, short | sq ft | ft² |
+
+UTS #35 warns about this too: generated names "may have the wrong spelling in languages where orthographic changes are needed when combining words" ([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). The right column is what ICU gives: ICU uses a unit's own entry only when the unit is a whole side of the composed unit, and builds it from the simple unit inside a product.
+
+The cost is data: a formatter for composed units needs the entries of the non-simple pre-built units too, such as `kilometer` and `square-meter`, and not only the simple units (see Problem 5).
+
+### Which plural form a single unit takes
+
+The plural form depends on where the single unit is in the composed unit. CLDR gives the rules in its `deriveComponent` data ([Grammatical Derivations](https://www.unicode.org/reports/tr35/tr35-general.html#Grammatical_Derivations)). Today it has rules for the root locale, German, and French, and the German plural rules are the same as the root's.
+
+| Part | Root | French |
+| :--- | :--- | :--- |
+| The last single unit of the numerator | The form of the number | The form of the number |
+| The single units before it | `one` | The form of the number |
+| Every single unit of the denominator | `one` | `one` |
+| Inside a single unit: the unit under the prefix or the power | The form of the single unit | The form of the single unit |
+| Inside a single unit: the power pattern | `one` | The form of the single unit |
+
+- For example, 3 `kilogram-meter-per-square-second` is "3 kilogram-meters per square second" in English. In French, both units of the numerator are plural: "kilogrammes-mètres par seconde carrée".
+- With a constant, the denominator takes the form of the constant: "per 100 kilometers".
+- The prefix pattern has no plural forms.
+- CLDR has the same kind of rules for the grammatical case and for the gender. The power pattern also depends on the gender of the unit: French has "mètre carré" and "seconde carrée".
+
+### The structure of a single unit
+
+The three steps above give three types of single unit:
+
+| Type | The single unit is | Examples |
+| :--- | :--- | :--- |
+| Pre-built single unit | A pre-built unit | `meter`, `kilometer`, `square-meter` |
+| Powered pre-built unit | A pre-built simple or prefixed unit, with a power | `square-second`, `cubic-millimeter` |
+| General single unit | A pre-built simple unit with a prefix, and maybe a power | `kilonewton`, `square-hectometer` |
+
+```rust
+enum SingleUnit {
+    Prebuilt(PrebuiltUnit),
+    PoweredPrebuilt { unit: PrebuiltUnit, power: u8 },
+    General { simple_unit: PrebuiltUnit, prefix: SiPrefix, power: u8 }, // power is 1 when there is none
+}
+```
+
+**Why this structure.** The type says which entry to load and which patterns to apply. It depends only on the unit and on CLDR's list of pre-built units, and not on the locale. So it is decided once, when the unit is created.
+
+**Open points**
+
+- **Two types named `SingleUnit`.** Today's `SingleUnit` struct (power, prefix, and unit ID) is part of `MeasureUnit`, and the conversion data stores it. This enum is for formatting. One of the two needs another name.
+- **The category of `PrebuiltUnit`.** `PrebuiltUnit<C>` has the category in its type, and a list of single units holds units of different categories. So this enum needs a pre-built unit type without the category.
+- **Powers above 3.** UTS #35 allows `pow4` to `pow15`, and CLDR has patterns for the powers 2 and 3 only. ICU returns an error for a higher power. We need to say what we do.
+- **The name of a unit without the number.** Types 2 and 3 take the name out of a pattern. UTS #35 says to fail when `{0}` is in the middle of the pattern, and doesn't cover a pattern with no `{0}`.
+- **The plural form of the power pattern.** CLDR's root rule gives it the form `one`. ICU gives it the form of the single unit, and that is the correct text in Polish: 5 `square-second` is "5 sekund kwadratowych". UTS #35's numbered steps also seem to apply the two values of the rule the other way around from the comments in the data. To confirm with CLDR.
+
+> **_NOTE:_** The checks against CLDR, UTS #35, and ICU in this section, and the open points, are from an AI assistant, and they need a review.
+
+> **Committee discussion**
+> - **Decision:** TBD
+> - **Notes:**
+
 
 
 ## Composed Units
