@@ -461,6 +461,19 @@ The code generator runs in two phases:
 > - **Decision:** TBD
 > - **Notes:**
 
+## Pre-built Unit Conversion
+
+TBD
+
+## Cascading Pre-built Units (example: `foot-and-inch`)
+
+TBD
+
+## Smart Pre-built Units
+
+TBD
+
+
 ## Single Units
 
 A single unit is a simple unit with an optional prefix and an optional power: `meter`, `kilometer`, `square-kilometer`. A composed unit is made of single units. So before the composed units, this section says how one single unit inside a composed unit is formatted, and how we represent it.
