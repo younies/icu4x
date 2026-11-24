@@ -318,7 +318,7 @@ For the per-unit data, I propose 3 markers in total, one per width, keyed by uni
 :::info
 All simple units are pre-built units and not each  pre-built unit is simple unit
 
-kilogram --> prebuilt and not simple
+kilogram --> prebuilt and not simple </br>
 gram ---> prebuilt and simple
 :::
 
@@ -329,15 +329,37 @@ These long strings make the data marker keys bigger.
 
 I propose a fixed numeric ID for every pre-built unit, especially the simple ones. The IDs are auto-generated and never change:
 - A new unit gets a new ID.
-- A removed unit keeps its ID, and no other unit reuses it.
+- A deprecated unit keeps its ID, and no other unit reuses it.
+    - if the deprecated unit got a replacement ID, we keep the deprecated one pointing to the new one
 
 
-The IDs need to be stored in one place, in a data marker or in generated code. Each time the generator runs, it reads the old IDs first, and then gives new IDs only to the new units.
+
+> The IDs need to be stored in one place, in a data marker or in generated code. Each time the generator runs, it reads the old IDs first, and then gives new IDs only to the new units.
+
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+>
+> Using our IDs until @younies got CLDR to approve their own
+> 
 > - **Notes:**
+> 
+> @sffc: I do not like having the `u16` ids defined by ICU4X and I would like the CLDR to define the ids for us
+> 
+> @younies: I will update the CLDR ticket (ticket number) to ask for a unit id that are maximum integer 16.
+> 
+> @younies: we want the ids also for the base units and the reciprocal base units
+> 
+> @sffc: we can have a discussion with a CLDR to make the category has a range of numbers
+> 
+> @sffc: also we can design how the reciprocal can be produced like the next number or something like that.
+>
+> @younies what kind of Id we can use, we can use short hash or our own id for now?
+>
+>@sffc younies can assign the ID in ICU4X first until the CLDR approve them or have another IDs
+
+
 
 
 
@@ -362,7 +384,7 @@ The value of this ID should have the following criteria:
    * Then we keep `123` for `metric-ton` and `tonne` gets `124`
 
 
-**NOTE** `u16` can hold up to 65k unique ids and the units with their aliases right now is `300`, this give us a big span for the changes from CLDR
+>**NOTE** `u16` can hold up to 65k unique ids and the units with their aliases right now is `300`, this give us a big span for the changes from CLDR
   
 > **Committee discussion**
 > - **Decision:** TBD
@@ -390,14 +412,16 @@ impl Mass {
 ```
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:**
+> 
+> LGTM by @younies and @sffc
 > - **Notes:**
 
 
 
 
 
-#### Data Markup Auxillary Keys for Units
+#### Data Marker Auxillary Keys for Units
 
 Right now the data markup for a category is just a type for `PluralElementsPackedCow<'data, SinglePlaceholderPattern>` with auxilary key of length and units (`short`,  `meter`) for `Length` category.
 
@@ -415,8 +439,17 @@ For `meter` which the id is `123` it will be
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+> 
+> LGTM with using hexadecimal id
+> 
 > - **Notes:**
+> 
+> @sffc if we use them as `u16` , it is better to use hexa key, because the auxillary does not know about the number and maybe Bay64
+> 
+> @younies That is a good idea, I will apply this
+> 
+> @sffc another suggestion, `123/l` as a field delimiter
 
 
 
@@ -455,11 +488,18 @@ This can look like:
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+> LGTM @sffc and @younies (@sffc suggest using TOML)
 > - **Notes:**
+> 
+> @sffc, maybe use TOML syntax to make comments
+> We have them in datagen/source/data or provider/source/data
+> 
 
 
 #### Unit Aliases
+
+
 
 There are some units (that was exist before (deprecated)) and now they are having an alias so the users can still use them , for example: `week-person` -> `week`. [I do not know why CLDR committee still having them instead of deprecation, I need to as them in the next meeting.]
 
@@ -488,8 +528,23 @@ I propose not to include any of the unit aliases to the public API that was intr
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+> LGTM based on the notes below
+> @younies and @sffc
+> 
 > - **Notes:**
+> @sffc each unit alias is having its own ID, but if we could not find it in the CLDR data, we need to fall back to their pointer from the alias.
+> 
+> @younies Do you think 
+
+```rust=
+PreBuiltUnit (u16)
+
+Alias(u16, PreBuilt(u16))
+
+
+```
+>@sffc we resolve them in the datagen, so, year-person most of the time will deduplicate against `year`
 
 
 ### Smart Units
@@ -507,11 +562,21 @@ In this section, we are only focussing for now for the cascading version, which
 
 1. the units are sorted from the biggest to the smallest unit.
 2. the units are convertible to each other
+3. @sffc the units are integer multiple (not get in)
+4. @younies that the units are from the same system, you can have `foot-and-inch` and not `foot-and-centimeter` (suggestion)
 
 So, Cascading Measurement Unit should be like `foot-and-inch` and not `inch-and-foot`
 
 We can generalize this later if we found users needs them.
+
+**Remember** </br>
+A single unit is a special case of the cascading measurement unit.
+
+:::success
+**Suggestion** </br>
+We can support also for a user to have the input unit in a unit and the output in another cascading measurement unit
 :::
+
 
 
 
@@ -535,7 +600,7 @@ This means, that we need to design 3 to 4 important sections
 
 For now, the pre-built units are around 250 units, around 160 unit are simple, this leave us with less than 100 are pre-built unit and not simple.
 
-*Why this important*
+***Why this important !***
 
 Right now, we already having the conversion data for all the simple units, and in order to convert from simple to pre-built unit, we need to go through parsing process to get the single units (simple unit with square and prefix) in order to get the conversion factors and offset.
 
@@ -578,8 +643,17 @@ Keep only the simple units (categorized), then add all the single units of the n
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+> LGTM for having conversion data and the reciprocal ID, but we need to find a way to eleminate the base ID
+> @younies and @sffc
 > - **Notes:**
+> 
+> @sffc we can try to have the units grouped by quantity so we will not need the base unit id
+> 
+> @younies we can use the base id for now, so the units formatting split have the same as the units conversion split by 
+>
+> @sffc putting them by quantity for now, give us a technical advantage
+> @younies I will design the units ids by quantity for now. and try to elemenate the need for the base unit id.
 
 
 
@@ -596,13 +670,15 @@ We can have something like (From AI, approved by me)
 /// Up to five units need no allocation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PrebuiltCascadingUnitsVec<C: MeasureUnitCategory> {
-    One(PrebuiltUnit<C>),
+    // One(PrebuiltUnit<C>),
     Two([PrebuiltUnit<C>; 2]),
     Three([PrebuiltUnit<C>; 3]),
-    Four([PrebuiltUnit<C>; 4]),
-    Five([PrebuiltUnit<C>; 5]),
+    // Four([PrebuiltUnit<C>; 4]),
+    // Five([PrebuiltUnit<C>; 5]),
     Multi(Vec<PrebuiltUnit<C>>),
 }
+
+
 
 /// A cascading unit, such as `foot-and-inch`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -618,8 +694,11 @@ impl<C: MeasureUnitCategory> From<PrebuiltUnit<C>> for PrebuiltCascadingUnit<C> 
 ```
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** 
+> LGTM with @sffc suggestions
+> @sffc and @younies 
 > - **Notes:**
+> @sffc we need the internal representation as it is and we can have a const constructor, and we can question if we need One or not, and then we can have a  constant constructor for it to
 
 
 
@@ -653,7 +732,9 @@ impl Length {
 
 
 > **Committee discussion**
-> - **Decision:** TBD
+> - **Decision:** LGTM to have constants for CascadingPreBuiltUnit
+> @younies  and @sffc
+> 
 > - **Notes:**
 
 
