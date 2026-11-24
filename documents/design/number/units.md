@@ -569,8 +569,13 @@ And the needed infomations are
 **Impact**
 
 
-
 This will make the conversion between any two pre-built unit very fast while the user only load the needed category only.
+
+
+**Alternative Solution**
+
+Keep only the simple units (categorized), then add all the single units of the none simple units in the data, which still a chunck of data (datawise maybe there are some benifits or some drawbacks, but diffenitly more calculations that are needed for now)
+
 
 > **Committee discussion**
 > - **Decision:** TBD
