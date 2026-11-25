@@ -143,7 +143,7 @@ There are **15 markers**: 3 for each of the 5 categories. The three tiers say wh
 
     > **_NOTE:_** Every width (`long`, `short`, and `narrow`) has plural forms. For example, in English the `short` patterns of `day` are `{0} day` and `{0} days`.
 
-#### Problems with the current implementation
+### Problems with the current implementation
 
 Each problem below covers both the API and the data, where they are affected.
 
@@ -325,7 +325,7 @@ gram ---> prebuilt and simple
 Today the key of a unit's data entry contains the full CLDR ID of the pre-built unit, for example `kilogram`, `kilometer-per-hour`, or `mile-per-hour`.
 These long strings make the data marker keys bigger.
 
-#### Proposing fix unit ID
+#### Proposal: a fixed unit ID
 
 I propose a fixed numeric ID for every pre-built unit, especially the simple ones. The IDs are auto-generated and never change:
 - A new unit gets a new ID.
@@ -364,7 +364,7 @@ I propose a fixed numeric ID for every pre-built unit, especially the simple one
 
 
 
-#### Proposing for the  Units Structure
+#### Proposal: the unit structure
 
 I propose to have a `stuct PreBuiltUnitID` for the prebuilt unit ids That is categorized
 
@@ -394,7 +394,7 @@ The value of this ID should have the following criteria:
 
 
 
-#### PreBuilt Unit Constants
+#### Pre-built unit constants
 
 All the prebuilt units should have a constant in their categories
 
@@ -421,7 +421,7 @@ impl Mass {
 
 
 
-#### Data Marker Auxillary Keys for Units
+#### Data marker auxiliary keys for units
 
 Right now the data markup for a category is just a type for `PluralElementsPackedCow<'data, SinglePlaceholderPattern>` with auxilary key of length and units (`short`,  `meter`) for `Length` category.
 
@@ -453,7 +453,7 @@ For `meter` which the id is `123` it will be
 
 
 
-#### Prebuilt Units Tracker & Generation
+#### Pre-built units tracker and generation
 
 In order to track the units ID and perform the code generation for units, we need to have a file (I prefer `.json` , it can be any type) to track the info of the units along with the units code generator to control the units updating / generation and so on, for example:
 
@@ -497,7 +497,7 @@ This can look like:
 > 
 
 
-#### Unit Aliases
+#### Unit aliases
 
 
 
@@ -596,7 +596,7 @@ This means, that we need to design 3 to 4 important sections
 5. Cascading Units formatting
 
 
-#### Units Conversion
+#### Units conversion
 
 For now, the pre-built units are around 250 units, around 160 unit are simple, this leave us with less than 100 are pre-built unit and not simple.
 
@@ -605,7 +605,7 @@ For now, the pre-built units are around 250 units, around 160 unit are simple, t
 Right now, we already having the conversion data for all the simple units, and in order to convert from simple to pre-built unit, we need to go through parsing process to get the single units (simple unit with square and prefix) in order to get the conversion factors and offset.
 
 
-**Data Structure**
+##### Data structure
 
 We propose having all the conversion info of all the pre-built units inroduced in stand alone in a Markers based on two thing
 1. Category
@@ -631,13 +631,13 @@ And the needed infomations are
     * exmaple: `mile-per-gallon` to `liter-per-100-kilometer`
 
 
-**Impact**
+##### Impact
 
 
 This will make the conversion between any two pre-built unit very fast while the user only load the needed category only.
 
 
-**Alternative Solution**
+##### Alternative solution
 
 Keep only the simple units (categorized), then add all the single units of the none simple units in the data, which still a chunck of data (datawise maybe there are some benifits or some drawbacks, but diffenitly more calculations that are needed for now)
 
@@ -658,9 +658,9 @@ Keep only the simple units (categorized), then add all the single units of the n
 
 
 
-#### Cascading Units representation
+#### Cascading units representation
 
-**Structure**
+##### Structure
 
 We can have something like (From AI, approved by me)
 
@@ -702,7 +702,7 @@ impl<C: MeasureUnitCategory> From<PrebuiltUnit<C>> for PrebuiltCascadingUnit<C> 
 
 
 
-**Constants of PrebuiltCascadingUnits**
+##### Constants of the pre-built cascading units
 
 The constants are of a  category, next to the pre-built units:
 
@@ -739,7 +739,7 @@ impl Length {
 
 
 
-**Checking the Cascading Units**
+##### Checking the cascading units
 
 Next time then, I need to add the data first and then test this.
 
