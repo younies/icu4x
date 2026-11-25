@@ -9,6 +9,29 @@
 | **Related** | [#6745](https://github.com/unicode-org/icu4x/issues/6745), [#8125](https://github.com/unicode-org/icu4x/issues/8125), [#8269](https://github.com/unicode-org/icu4x/issues/8269), [#2197](https://github.com/unicode-org/icu4x/issues/2197) |
 | **Updated** | 2026-11-18 |
 
+[TOC]
+
+## Committee decisions
+
+A checked item is decided. In each section, a green box is a decision, and a yellow box is still open.
+
+- [x] Problem 1: use the template system (generated from a config file)
+- [x] Problem 2, data: markers at the category level
+- [x] Problem 2, API: constructors per width on one type
+- [ ] Problem 2, data after measuring: one marker for `long`, and one for `short` and `narrow`
+- [ ] Problem 3: the name of the formatter
+- [x] Problem 4: a set of units that is always in tiny, then light and heavy
+- [ ] Problem 5: split the simple and the non-simple units
+- [x] Problem 6, fixed unit ID: our IDs until CLDR approves its own
+- [ ] Problem 6, unit structure
+- [x] Problem 6, unit constants
+- [x] Problem 6, auxiliary keys: with a hexadecimal ID
+- [x] Problem 6, tracker and generation (TOML suggested)
+- [x] Problem 6, unit aliases
+- [x] Smart units, conversion: conversion data and the reciprocal ID (to do: eliminate the base unit ID)
+- [x] Smart units, cascading units representation
+- [x] Smart units, constants of the cascading units
+
 ## Terminology
 
 | Term in this doc | Meaning | Examples | Name in UTS #35 |
@@ -20,8 +43,8 @@
 | Unit category | CLDR's group for a unit; the first part of a long unit ID such as `length-meter` | `length`, `speed`, `mass` | "unitType", or "grouping" |
 | Unit quantity | What a unit measures, from its base unit; often narrower than the category, and not every unit has one: `generic` and some composed units don't | `voltage` and `electric-current`; both are in the `electric` category | "Quantity" |
 
->**NOTE:**
->A pre-built unit can be simple or non-simple. A composed unit can't be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
+> [!NOTE]
+> A pre-built unit can be simple or non-simple. A composed unit can't be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
 
 <details>
 <summary>Examples of pre-built and composed units</summary>
@@ -130,7 +153,8 @@ There are **15 markers**: 3 for each of the 5 categories. The three tiers say wh
 | **`Extended`** | Units that the preferences use only in other regions | [`UnitsNamesLengthExtendedV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/dimension/provider/units/categorized_display_names.rs#L41) |
 | **`Outlier`** | Units that the preferences don't use | [`UnitsNamesLengthOutlierV1`](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/dimension/provider/units/categorized_display_names.rs#L43) |
 
-> **_NOTE:_** The ICU4X committee uses the names tiny, light, and heavy.
+> [!NOTE]
+> The ICU4X committee uses the names tiny, light, and heavy.
 
 -   **[Lookup Key](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/dimension/units/categorized_formatter.rs#L68-L78):** A unit's entry is retrieved using the **locale** and a composite key made of the **width** and the **CLDR unit ID**, for example `short-meter`.
 -   **Plural Forms:** The retrieved entry contains the formatting patterns, with one pattern mapped for each plural form.
@@ -151,9 +175,8 @@ The five category types, their 16 units, and the 15 data markers are all written
 - the unit constants of each category (see `PrebuiltUnit` below),
 - the data markers of each category, such as `UnitsNamesLengthCoreV1`.
 
->NOTE
-> The generator must keep track of each CLDR category and the pre-built units in ICU4X, so a CLDR rename doesn't rename anything in ICU4X.
->If CLDR introduces a new category name, we can use a type alias, so the data is stored once. For example, if CLDR renames `length` to `tall`:
+> [!NOTE]
+> The generator must keep track of each CLDR category and the pre-built units in ICU4X, so a CLDR rename doesn't rename anything in ICU4X. If CLDR introduces a new category name, we can use a type alias, so the data is stored once. For example, if CLDR renames `length` to `tall`:
 
 ```rust
 pub type UnitsNamesTallCoreV1 = UnitsNamesLengthCoreV1;
@@ -168,9 +191,12 @@ ICU4X already keeps the old name of a renamed type as an alias. For example, in 
 pub type Dangi = KoreanTraditional;
 ```
 
-> **Committee discussion**
-> - **Decision:** Use the template system.
-> - **Notes:** It should be generated from a config file, by code generation.
+:::success
+**Committee discussion**
+
+- **Decision:** Use the template system.
+- **Notes:** It should be generated from a config file, by code generation.
+:::
 
 ### Problem 2: The width is an option, and all widths share one marker
 
@@ -184,13 +210,18 @@ Today the width (`long`, `short`, or `narrow`) is passed in the options, and one
 - `UnitsNamesLengthShortCoreV1`
 - `UnitsNamesLengthNarrowCoreV1`
 
-> **Committee discussion (data)**
-> - **Decision:** Category level. LGTM: @manish, @sffc, @younies.
-> - **Notes:**
->     - @sffc: hyper-specific markers, like the finest of granularity. For example: `MeterLengthLongV1`, `MeterLengthShortV1`, and `MeterLengthNarrowV1`.
->     - @manish: my view is that we do not need to be hyper-specific. In other things we have everything in the marker; in units, there is no locale dependence. I think the categorized marker is good here, and I feel more comfortable with it.
->     - @sffc: the category is the right level here, because for smart units we will need all the length units. Hyper-specific markers are not necessary, especially if we have tiny, light, and heavy.
->     - @younies: we already have some markers at the category level.
+:::success
+**Committee discussion (data)**
+
+- **Decision:** Category level. LGTM: @manish, @sffc, @younies.
+:::
+
+:::spoiler Discussion notes
+- @sffc: hyper-specific markers, like the finest of granularity. For example: `MeterLengthLongV1`, `MeterLengthShortV1`, and `MeterLengthNarrowV1`.
+- @manish: my view is that we do not need to be hyper-specific. In other things we have everything in the marker; in units, there is no locale dependence. I think the categorized marker is good here, and I feel more comfortable with it.
+- @sffc: the category is the right level here, because for smart units we will need all the length units. Hyper-specific markers are not necessary, especially if we have tiny, light, and heavy.
+- @younies: we already have some markers at the category level.
+:::
 
 *API:* there are two ways to choose the width:
 
@@ -201,9 +232,11 @@ Today the width (`long`, `short`, or `narrow`) is passed in the options, and one
 
 The currency formatter already uses the second shape (`try_new_symbol`, `try_new_name`, `try_new_code`), so I propose that one.
 
-> **Committee discussion (API)**
-> - **Decision:** LGTM.
-> - **Notes:**
+:::success
+**Committee discussion (API)**
+
+- **Decision:** LGTM.
+:::
 
 *Data, after measuring the split:* I first implemented one marker per width in [#8767](https://github.com/unicode-org/icu4x/pull/8767) and measured the baked data. One marker per width costs an app that uses more than one width, because a name that is the same in two widths is stored in each marker. Baked data removes duplicates only inside one marker. In CLDR 49, 4,149 of the 7,638 short entries (54%) are the same as the narrow entry of the same locale and unit.
 
@@ -247,11 +280,15 @@ The last row of each table is a test of another rule for the tiers (see Problem 
 - The cost: an app that formats the units its region prefers, such as `kilometer` or `mile`, needs the light constructors. It ships 625 KB, where it ships 362 KB today.
 - It fixes [#8125](https://github.com/unicode-org/icu4x/issues/8125). Every locale has the same units in tiny, so the root locale can't hide the locale's own name. With the test data, `en-US` long `square-meter` formats as "1,000 square meters" from the light constructor, and the tiny constructor returns an error.
 
-> **_NOTE:_** These numbers are from an AI assistant, and they need a review. Every row is measured: it is from the `fingerprints.csv` that datagen wrote for that layout. The test row is not in a PR.
+> [!NOTE]
+> These numbers are from an AI assistant, and they need a review. Every row is measured: it is from the `fingerprints.csv` that datagen wrote for that layout. The test row is not in a PR.
 
-> **Committee discussion (data, after measuring)**
-> - **Decision:** TBD
-> - **Notes:**
+:::warning
+**Committee discussion (data, after measuring)**
+
+- **Decision:** TBD
+- **Notes:**
+:::
 
 ### Problem 3: The name of the formatter
 
@@ -264,9 +301,12 @@ Do we recommend the current name `CategorizedFormatter`?
 - `PrebuiltUnitFormatter`
 - ... etc.
 
-> **Committee discussion**
-> - **Decision:** TBD
-> - **Notes:**
+:::warning
+**Committee discussion**
+
+- **Decision:** TBD
+- **Notes:**
+:::
 
 ### Problem 4: The split into `Core`, `Extended`, and `Outlier`
 
@@ -277,13 +317,18 @@ Distinguishing between `Core` and `Extended` causes some issues:
 
 **Solution.** I propose to combine `Core` and `Extended` into just `Core`. Then there is only `Core` for all the units in the unit preferences, and `Outlier` for the other units.
 
-> **Committee discussion**
-> - **Decision:** We can have a set of units that is always in tiny (like `meter`, and `week`, which the duration formatter uses). The extra units are the locale-specific units from the unit preferences. Then there are light and heavy. LGTM: @manish, @sffc, @younies, Henri (`meter` in tiny).
-> - **Notes:**
->     - @manish: there are smart units. We want core to be used for the locale, and the first point is interesting to me.
->     - @sffc: on the comment from Henri, that we want to make the other locale: I am not sure if the deduplication is a problem, and it is infrastructure.
->     - @younies: if it is just an infrastructure issue, we can keep tiny, light, and heavy.
->     - @manish: we can have a set of units that is always in tiny (like `meter`, and `week`, which the duration formatter uses), and the extra units are the locale-specific units from the unit preferences.
+:::success
+**Committee discussion**
+
+- **Decision:** We can have a set of units that is always in tiny (like `meter`, and `week`, which the duration formatter uses). The extra units are the locale-specific units from the unit preferences. Then there are light and heavy. LGTM: @manish, @sffc, @younies, Henri (`meter` in tiny).
+:::
+
+:::spoiler Discussion notes
+- @manish: there are smart units. We want core to be used for the locale, and the first point is interesting to me.
+- @sffc: on the comment from Henri, that we want to make the other locale: I am not sure if the deduplication is a problem, and it is infrastructure.
+- @younies: if it is just an infrastructure issue, we can keep tiny, light, and heavy.
+- @manish: we can have a set of units that is always in tiny (like `meter`, and `week`, which the duration formatter uses), and the extra units are the locale-specific units from the unit preferences.
+:::
 
 ### Problem 5: There is no split based on simple or non-simple units
 
@@ -295,22 +340,26 @@ This will come later, but we can discuss it here. To format composed units, we w
 4. any compositions
 
 **Solution.** I propose to split the units based on simplicity, for example `UnitsNamesLengthLongCoreSimpleV1` for simple units and `UnitsNamesLengthLongCoreNonSimpleV1` for non-simple units.
->NOTE: this is only if we want the composed units to not have any compositions.
+
+> [!NOTE]
+> This is only if we want the composed units to not have any compositions.
 
 For the per-unit data, I propose 3 markers in total, one per width, keyed by unit ID: `UnitsPerUnitLongV1`, `UnitsPerUnitShortV1`, and `UnitsPerUnitNarrowV1`. The same split as the names (22 categories, 3 widths, 2 tiers, and simple or non-simple) would give 264 per-unit markers, but in CLDR 49 only 28 units in 5 categories have a per-unit pattern.
 
-> **Committee discussion**
-> - **Decision:** TBD
-> - **Notes:**
+:::warning
+**Committee discussion**
+
+- **Decision:** TBD
+- **Notes:**
+:::
 
 ### Problem 6: The representation of the pre-built unit
 
-:::info
-All simple units are pre-built units, but not every pre-built unit is a simple unit:
-
-- `kilogram`: pre-built and not simple
-- `gram`: pre-built and simple
-:::
+> [!NOTE]
+> All simple units are pre-built units, but not every pre-built unit is a simple unit:
+>
+> - `kilogram`: pre-built and not simple
+> - `gram`: pre-built and simple
 
 Today the key of a unit's data entry contains the full CLDR ID of the pre-built unit, for example `kilogram`, `kilometer-per-hour`, or `mile-per-hour`. These long strings make the data marker keys bigger.
 
@@ -324,26 +373,21 @@ I propose a fixed numeric ID for every pre-built unit, especially the simple one
 
 > The IDs need to be stored in one place, in a data marker or in generated code. Each time the generator runs, it reads the old IDs first, and then gives new IDs only to the new units.
 
-> **Committee discussion**
-> - **Decision:**
->
-> Using our IDs until @younies got CLDR to approve their own
->
-> - **Notes:**
->
-> @sffc: I do not like having the `u16` ids defined by ICU4X and I would like the CLDR to define the ids for us
->
-> @younies: I will update the CLDR ticket (ticket number) to ask for a unit id that are maximum integer 16.
->
-> @younies: we want the ids also for the base units and the reciprocal base units
->
-> @sffc: we can have a discussion with a CLDR to make the category has a range of numbers
->
-> @sffc: also we can design how the reciprocal can be produced like the next number or something like that.
->
-> @younies what kind of Id we can use, we can use short hash or our own id for now?
->
->@sffc younies can assign the ID in ICU4X first until the CLDR approve them or have another IDs
+:::success
+**Committee discussion**
+
+- **Decision:** Using our IDs until @younies got CLDR to approve their own
+:::
+
+:::spoiler Discussion notes
+- @sffc: I do not like having the `u16` ids defined by ICU4X and I would like the CLDR to define the ids for us
+- @younies: I will update the CLDR ticket (ticket number) to ask for a unit id that are maximum integer 16.
+- @younies: we want the ids also for the base units and the reciprocal base units
+- @sffc: we can have a discussion with a CLDR to make the category has a range of numbers
+- @sffc: also we can design how the reciprocal can be produced like the next number or something like that.
+- @younies: what kind of Id we can use, we can use short hash or our own id for now?
+- @sffc: younies can assign the ID in ICU4X first until the CLDR approve them or have another IDs
+:::
 
 #### Proposal: the unit structure
 
@@ -362,11 +406,15 @@ The value of this ID must meet these criteria:
     - For example: `metric-ton` has the ID `123`, and then `tonne` replaces it.
     - Then we keep `123` for `metric-ton`, and `tonne` gets `124`.
 
->**NOTE** `u16` can hold up to 65k unique IDs, and the units with their aliases are `300` right now. This gives us a big span for the changes from CLDR.
+> [!NOTE]
+> `u16` can hold up to 65k unique IDs, and the units with their aliases are `300` right now. This gives us a big span for the changes from CLDR.
 
-> **Committee discussion**
-> - **Decision:** TBD
-> - **Notes:**
+:::warning
+**Committee discussion**
+
+- **Decision:** TBD
+- **Notes:**
+:::
 
 #### Pre-built unit constants
 
@@ -383,11 +431,11 @@ impl Mass {
 }
 ```
 
-> **Committee discussion**
-> - **Decision:**
->
-> LGTM by @younies and @sffc
-> - **Notes:**
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM by @younies and @sffc
+:::
 
 #### Data marker auxiliary keys for units
 
@@ -401,18 +449,17 @@ For `meter`, whose ID is `123`, the auxiliary keys are:
 - `n123`: narrow meter
 - `123`: short meter
 
-> **Committee discussion**
-> - **Decision:**
->
-> LGTM with using hexadecimal id
->
-> - **Notes:**
->
-> @sffc if we use them as `u16` , it is better to use hexa key, because the auxiliary does not know about the number and maybe Base64
->
-> @younies That is a good idea, I will apply this
->
-> @sffc another suggestion, `123/l` as a field delimiter
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM with using hexadecimal id
+:::
+
+:::spoiler Discussion notes
+- @sffc: if we use them as `u16` , it is better to use hexa key, because the auxiliary does not know about the number and maybe Base64
+- @younies: That is a good idea, I will apply this
+- @sffc: another suggestion, `123/l` as a field delimiter
+:::
 
 #### Pre-built units tracker and generation
 
@@ -427,6 +474,18 @@ To track the unit IDs and to generate the units code, we need a file (I prefer `
 4. The status: `active` or `deprecated`.
 5. The status in the code: `deprecated` means the unit is present in the code, and `removed` means it is not (this happens if the unit was deprecated before the first version of units in ICU4X).
 6. The conversion factor, base unit, quantity, reciprocal unit, and so on (this will come later).
+
+```mermaid
+graph LR
+    CLDR[CLDR data] --> GEN[Units code generator]
+    TRACKER[Tracker file] -- old IDs --> GEN
+    GEN -- IDs of the new units --> TRACKER
+    GEN --> CAT[Category types]
+    GEN --> CONST[Unit constants]
+    GEN --> MARKERS[Data markers]
+```
+
+*This diagram is from an AI assistant. It only shows what Problem 1 and this section say.*
 
 This can look like:
 
@@ -444,14 +503,16 @@ This can look like:
 }
 ```
 
-> **Committee discussion**
-> - **Decision:**
-> LGTM @sffc and @younies (@sffc suggest using TOML)
-> - **Notes:**
->
-> @sffc, maybe use TOML syntax to make comments
-> We have them in datagen/source/data or provider/source/data
->
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM @sffc and @younies (@sffc suggest using TOML)
+:::
+
+:::spoiler Discussion notes
+- @sffc: maybe use TOML syntax to make comments
+- We have them in datagen/source/data or provider/source/data
+:::
 
 #### Unit aliases
 
@@ -474,50 +535,48 @@ impl Duration {
 
 **Treatment.** I propose not to include in the public API any of the unit aliases that were introduced before the first ICU4X units release. Then we keep them as an alias for the other unit, as above.
 
-> **Committee discussion**
-> - **Decision:**
-> LGTM based on the notes below
-> @younies and @sffc
->
-> - **Notes:**
-> @sffc each unit alias is having its own ID, but if we could not find it in the CLDR data, we need to fall back to their pointer from the alias.
->
-> @younies Do you think
+:::success
+**Committee discussion**
 
-```rust=
-PreBuiltUnit (u16)
+- **Decision:** LGTM based on the notes below. @younies and @sffc
+:::
 
-Alias(u16, PreBuilt(u16))
-```
->@sffc we resolve them in the datagen, so, year-person most of the time will deduplicate against `year`
+:::spoiler Discussion notes
+- @sffc: each unit alias is having its own ID, but if we could not find it in the CLDR data, we need to fall back to their pointer from the alias.
+- @younies: Do you think
+
+    ```rust
+    PreBuiltUnit (u16)
+
+    Alias(u16, PreBuilt(u16))
+    ```
+- @sffc: we resolve them in the datagen, so, year-person most of the time will deduplicate against `year`
+:::
 
 ### Smart Units
 
-:::info
-The scope of the smart units here (for now) is to cover all the pre-built units in smart units. We will see later how we are going to extend it to the composed units.
+> [!NOTE]
+> The scope of the smart units here (for now) is to cover all the pre-built units in smart units. We will see later how we are going to extend it to the composed units.
+>
+> Mixed units are a mix of single units from the same category, for example `foot-and-inch`. There is no rule that says whether they can be mixed in an unordered way.
+>
+> So, a user can say `inch-and-foot` or `meter-millimeter-centimeter`.
+>
+> In this section, we focus for now only on the cascading version, in which:
+>
+> 1. The units are sorted from the biggest to the smallest unit.
+> 2. The units are convertible to each other.
+> 3. @sffc: the units are integer multiples (not get in).
+> 4. @younies: the units are from the same system. You can have `foot-and-inch`, and not `foot-and-centimeter` (suggestion).
+>
+> So, a cascading measurement unit should be like `foot-and-inch`, and not `inch-and-foot`.
+>
+> We can generalize this later if we find that users need it.
+>
+> **Remember:** a single unit is a special case of the cascading measurement unit.
 
-**NOTE**
-
-Mixed units are a mix of single units from the same category, for example `foot-and-inch`. There is no rule that says whether they can be mixed in an unordered way.
-
-So, a user can say `inch-and-foot` or `meter-millimeter-centimeter`.
-
-In this section, we focus for now only on the cascading version, in which:
-
-1. The units are sorted from the biggest to the smallest unit.
-2. The units are convertible to each other.
-3. @sffc: the units are integer multiples (not get in).
-4. @younies: the units are from the same system. You can have `foot-and-inch`, and not `foot-and-centimeter` (suggestion).
-
-So, a cascading measurement unit should be like `foot-and-inch`, and not `inch-and-foot`.
-
-We can generalize this later if we find that users need it.
-
-**Remember:** a single unit is a special case of the cascading measurement unit.
-
-:::success
-**Suggestion:** we can also let a user give the input in one unit and get the output in another cascading measurement unit.
-:::
+> [!TIP]
+> **Suggestion:** we can also let a user give the input in one unit and get the output in another cascading measurement unit.
 
 Smart units are units where the formatted and displayed units differ from the input units. For example:
 
@@ -570,18 +629,18 @@ This makes the conversion between any two pre-built units very fast, while the u
 
 Keep only the simple units (categorized), and then add all the single units of the non-simple units to the data, which is still a chunk of data. (Data-wise, maybe there are some benefits or some drawbacks, but definitely more calculations are needed for now.)
 
-> **Committee discussion**
-> - **Decision:**
-> LGTM for having conversion data and the reciprocal ID, but we need to find a way to eliminate the base ID
-> @younies and @sffc
-> - **Notes:**
->
-> @sffc we can try to have the units grouped by quantity so we will not need the base unit id
->
-> @younies we can use the base id for now, so the units formatting split have the same as the units conversion split by
->
-> @sffc putting them by quantity for now, give us a technical advantage
-> @younies I will design the units ids by quantity for now. and try to eliminate the need for the base unit id.
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM for having conversion data and the reciprocal ID, but we need to find a way to eliminate the base ID. @younies and @sffc
+:::
+
+:::spoiler Discussion notes
+- @sffc: we can try to have the units grouped by quantity so we will not need the base unit id
+- @younies: we can use the base id for now, so the units formatting split have the same as the units conversion split by
+- @sffc: putting them by quantity for now, give us a technical advantage
+- @younies: I will design the units ids by quantity for now. and try to eliminate the need for the base unit id.
+:::
 
 #### Cascading units representation
 
@@ -614,12 +673,15 @@ impl<C: MeasureUnitCategory> From<PrebuiltUnit<C>> for PrebuiltCascadingUnit<C> 
 }
 ```
 
-> **Committee discussion**
-> - **Decision:**
-> LGTM with @sffc suggestions
-> @sffc and @younies
-> - **Notes:**
-> @sffc we need the internal representation as it is and we can have a const constructor, and we can question if we need One or not, and then we can have a constant constructor for it too
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM with @sffc suggestions. @sffc and @younies
+:::
+
+:::spoiler Discussion notes
+- @sffc: we need the internal representation as it is and we can have a const constructor, and we can question if we need One or not, and then we can have a constant constructor for it too
+:::
 
 ##### Constants of the pre-built cascading units
 
@@ -646,17 +708,17 @@ impl Length {
 - **No ID of its own**, because CLDR has no entry for a mixed unit.
 - **Only `CascadingUnit<C>` is public.** The list is private, so we can change how many units are inline later.
 
-> **Committee discussion**
-> - **Decision:** LGTM to have constants for CascadingPreBuiltUnit
-> @younies  and @sffc
->
-> - **Notes:**
+:::success
+**Committee discussion**
+
+- **Decision:** LGTM to have constants for CascadingPreBuiltUnit. @younies and @sffc
+:::
 
 ##### Checking the cascading units
 
 Next time, I need to add the data first, and then test this.
 
-```rust
+```rust=
 /// Assumed: true when the two units convert to each other (they have the same base unit).
 fn is_convertible<C: MeasureUnitCategory>(a: PrebuiltUnit<C>, b: PrebuiltUnit<C>) -> bool {
     todo!()
