@@ -20,8 +20,8 @@
 | Unit category | CLDR's group for a unit; the first part of a long unit ID such as `length-meter` | `length`, `speed`, `mass` | "unitType", or "grouping" |
 | Unit quantity | What a unit measures, from its base unit; often narrower than the category, and not every unit has one: `generic` and some composed units don't | `voltage` and `electric-current`; both are in the `electric` category | "Quantity" |
 
->**NOTE:** 
->A pre-built unit can be simple or non-simple. A composed unit could not be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
+>**NOTE:**
+>A pre-built unit can be simple or non-simple. A composed unit can't be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
 
 <details>
 <summary>Examples of pre-built and composed units</summary>
@@ -39,9 +39,7 @@
 <details>
 <summary>UTS #35 unit identifiers</summary>
 
-UTS #35 names unit identifiers by their structure
-([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each
-level includes the levels above it. The tracker's `complexity` field uses the first five names.
+UTS #35 names unit identifiers by their structure ([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each level includes the levels above it. The tracker's `complexity` field uses the first five names.
 
 | Name in UTS #35 | What it adds | Examples |
 | :--- | :--- | :--- |
@@ -83,7 +81,6 @@ ICU calls a pre-built unit a built-in unit, and has three levels: single, compou
     - the width (`long`, `short`, or `narrow`).
 2. The locale's plural rules, to pick the pattern for the number from this data entry. Note: the plural rules apply to all the widths, `narrow`, `short`, and `long`.
 
-
 ### Current implementation
 
 The units code is in [`icu_experimental`](https://github.com/unicode-org/icu4x/tree/main/components/experimental/src/dimension/units). It formats pre-built units in only five categories, which are written by hand: area, duration, length, mass, and volume.
@@ -120,7 +117,7 @@ let value = Decimal::from_str("1000")?;
 
 // Formats the value using "de-DE" rules
 // Expected Output: "1.000 m²" (German uses "." as a thousands separator)
-formatter.format_fixed_decimal(&value); 
+formatter.format_fixed_decimal(&value);
 ```
 
 #### The units data
@@ -135,10 +132,7 @@ There are **15 markers**: 3 for each of the 5 categories. The three tiers say wh
 
 > **_NOTE:_** The ICU4X committee uses the names tiny, light, and heavy.
 
--   **[Lookup Key](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/dimension/units/categorized_formatter.rs#L68-L78):** A unit's entry is retrieved using the **locale** and a composite key made of
-    1. The **width** 
-    2. The **CLDR unit ID**
-    3. E.g., `short-meter`.
+-   **[Lookup Key](https://github.com/unicode-org/icu4x/blob/main/components/experimental/src/dimension/units/categorized_formatter.rs#L68-L78):** A unit's entry is retrieved using the **locale** and a composite key made of the **width** and the **CLDR unit ID**, for example `short-meter`.
 -   **Plural Forms:** The retrieved entry contains the formatting patterns, with one pattern mapped for each plural form.
 
     > **_NOTE:_** Every width (`long`, `short`, and `narrow`) has plural forms. For example, in English the `short` patterns of `day` are `{0} day` and `{0} days`.
@@ -158,15 +152,14 @@ The five category types, their 16 units, and the 15 data markers are all written
 - the data markers of each category, such as `UnitsNamesLengthCoreV1`.
 
 >NOTE
-> The generator must keep track of  each CLDR categories & the pre-built units in ICU4X, so a CLDR rename doesn't rename anything in ICU4X.
->If CLDR introduced a new category name, we can use type alias, so the data is stored once. For example, if CLDR renamed `length` to `tall`:
+> The generator must keep track of each CLDR category and the pre-built units in ICU4X, so a CLDR rename doesn't rename anything in ICU4X.
+>If CLDR introduces a new category name, we can use a type alias, so the data is stored once. For example, if CLDR renames `length` to `tall`:
 
 ```rust
 pub type UnitsNamesTallCoreV1 = UnitsNamesLengthCoreV1;
 ```
 
-Two separate markers with the same data would store it twice: baked data removes duplicates
-inside one marker, not across markers.
+Two separate markers with the same data would store it twice: baked data removes duplicates inside one marker, not across markers.
 
 ICU4X already keeps the old name of a renamed type as an alias. For example, in `components/calendar/src/cal/mod.rs`:
 
@@ -181,8 +174,7 @@ pub type Dangi = KoreanTraditional;
 
 ### Problem 2: The width is an option, and all widths share one marker
 
-Today the width (`long`, `short`, or `narrow`) is passed in the options, and one marker holds
-the data of all three widths. So every formatter ships all three widths.
+Today the width (`long`, `short`, or `narrow`) is passed in the options, and one marker holds the data of all three widths. So every formatter ships all three widths.
 
 **Solution.** Split both the data and the API by width, so an app ships only the width it uses.
 
@@ -302,8 +294,8 @@ This will come later, but we can discuss it here. To format composed units, we w
 3. per-unit data
 4. any compositions
 
-**Solution.** I propose to split the units based on simplicity, for example `UnitsNamesLengthLongCoreSimpleV1` for simple units and `UnitsNamesLengthLongCoreNonSimpleV1` for non-simple units. 
->NOTE: this just if we want the composed units to not have any compostions.
+**Solution.** I propose to split the units based on simplicity, for example `UnitsNamesLengthLongCoreSimpleV1` for simple units and `UnitsNamesLengthLongCoreNonSimpleV1` for non-simple units.
+>NOTE: this is only if we want the composed units to not have any compositions.
 
 For the per-unit data, I propose 3 markers in total, one per width, keyed by unit ID: `UnitsPerUnitLongV1`, `UnitsPerUnitShortV1`, and `UnitsPerUnitNarrowV1`. The same split as the names (22 categories, 3 widths, 2 tiers, and simple or non-simple) would give 264 per-unit markers, but in CLDR 49 only 28 units in 5 categories have a per-unit pattern.
 
@@ -311,167 +303,134 @@ For the per-unit data, I propose 3 markers in total, one per width, keyed by uni
 > - **Decision:** TBD
 > - **Notes:**
 
-
-
 ### Problem 6: The representation of the pre-built unit
 
 :::info
-All simple units are pre-built units and not each  pre-built unit is simple unit
+All simple units are pre-built units, but not every pre-built unit is a simple unit:
 
-kilogram --> prebuilt and not simple </br>
-gram ---> prebuilt and simple
+- `kilogram`: pre-built and not simple
+- `gram`: pre-built and simple
 :::
 
-Today the key of a unit's data entry contains the full CLDR ID of the pre-built unit, for example `kilogram`, `kilometer-per-hour`, or `mile-per-hour`.
-These long strings make the data marker keys bigger.
+Today the key of a unit's data entry contains the full CLDR ID of the pre-built unit, for example `kilogram`, `kilometer-per-hour`, or `mile-per-hour`. These long strings make the data marker keys bigger.
 
 #### Proposal: a fixed unit ID
 
 I propose a fixed numeric ID for every pre-built unit, especially the simple ones. The IDs are auto-generated and never change:
+
 - A new unit gets a new ID.
 - A deprecated unit keeps its ID, and no other unit reuses it.
-    - if the deprecated unit got a replacement ID, we keep the deprecated one pointing to the new one
-
-
+    - If the deprecated unit gets a replacement ID, we keep the deprecated one pointing to the new one.
 
 > The IDs need to be stored in one place, in a data marker or in generated code. Each time the generator runs, it reads the old IDs first, and then gives new IDs only to the new units.
 
-
-
 > **Committee discussion**
-> - **Decision:** 
+> - **Decision:**
 >
 > Using our IDs until @younies got CLDR to approve their own
-> 
+>
 > - **Notes:**
-> 
+>
 > @sffc: I do not like having the `u16` ids defined by ICU4X and I would like the CLDR to define the ids for us
-> 
+>
 > @younies: I will update the CLDR ticket (ticket number) to ask for a unit id that are maximum integer 16.
-> 
+>
 > @younies: we want the ids also for the base units and the reciprocal base units
-> 
+>
 > @sffc: we can have a discussion with a CLDR to make the category has a range of numbers
-> 
+>
 > @sffc: also we can design how the reciprocal can be produced like the next number or something like that.
 >
 > @younies what kind of Id we can use, we can use short hash or our own id for now?
 >
 >@sffc younies can assign the ID in ICU4X first until the CLDR approve them or have another IDs
 
-
-
-
-
-
 #### Proposal: the unit structure
 
-I propose to have a `stuct PreBuiltUnitID` for the prebuilt unit ids That is categorized
-
+I propose a `struct PreBuiltUnitID` for the pre-built unit IDs. It is categorized:
 
 ```rust
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PrebuiltUnit<C: MeasureUnitCategory>(pub(crate) u16, pub(crate) PhantomData<C>);
-
 ```
 
-The value of this ID should have the following criteria:
+The value of this ID must meet these criteria:
 
-1. Once the ID is assigned to a unit, the ID must not change forever
-    * For example: if we assign `kilogram` the ID `12`, it must not change for `kilogram` after any CLDR release
-1. If a unit ID got deprecated, the ID will be reserved and for the deprecated for unit there will be new ID for it
-   * for example: `meteric-ton` has an ID `123` , then replaced by `tonne`.
-   * Then we keep `123` for `metric-ton` and `tonne` gets `124`
+1. Once an ID is assigned to a unit, the ID must never change.
+    - For example: if we assign `kilogram` the ID `12`, it must not change for `kilogram` after any CLDR release.
+2. If a unit is deprecated, its ID stays reserved, and the unit that replaces it gets a new ID.
+    - For example: `metric-ton` has the ID `123`, and then `tonne` replaces it.
+    - Then we keep `123` for `metric-ton`, and `tonne` gets `124`.
 
+>**NOTE** `u16` can hold up to 65k unique IDs, and the units with their aliases are `300` right now. This gives us a big span for the changes from CLDR.
 
->**NOTE** `u16` can hold up to 65k unique ids and the units with their aliases right now is `300`, this give us a big span for the changes from CLDR
-  
 > **Committee discussion**
 > - **Decision:** TBD
 > - **Notes:**
 
-
-
-
-
 #### Pre-built unit constants
 
-All the prebuilt units should have a constant in their categories
-
+Every pre-built unit should have a constant in its category:
 
 ```rust
 impl Mass {
     pub const KILOGRAM: PrebuiltUnit<Self> = PrebuiltUnit::new(75);
     pub const TONNE: PrebuiltUnit<Self> = PrebuiltUnit::new(146); // the new unit gets a new number
-    
+
     // NOTE: we are reserving the metric-ton id which is 123.
     #[deprecated(note = "CLDR replaced metric-ton with tonne")]
     pub const METRIC_TON: PrebuiltUnit<Self> = Self::TONNE; // the replaced unit points to the new unit
 }
-
 ```
 
 > **Committee discussion**
 > - **Decision:**
-> 
+>
 > LGTM by @younies and @sffc
 > - **Notes:**
 
-
-
-
-
 #### Data marker auxiliary keys for units
 
-Right now the data markup for a category is just a type for `PluralElementsPackedCow<'data, SinglePlaceholderPattern>` with auxilary key of length and units (`short`,  `meter`) for `Length` category.
+Right now, the data marker of a category is just a type for `PluralElementsPackedCow<'data, SinglePlaceholderPattern>`, with an auxiliary key made of the width and the unit (`short`, `meter`) for the `Length` category.
 
-Now, we can use the units ID in combine to width as following:
+Now, we can use the unit ID combined with the width. The width is one letter: `l` for long, `n` for narrow, and nothing for short, because short is the default and each width falls back to it.
 
-For width : long -> `l`, narrow -> `n`, short --> `NONE` as short is the default and each width fall back to it, therefore, the auxillary key should look like
+For `meter`, whose ID is `123`, the auxiliary keys are:
 
-For `meter` which the id is `123` it will be
-
-`l123` --> for long meter
-`n123` --> for narrow meter
-`123`  --> for short meter
-
-
-
+- `l123`: long meter
+- `n123`: narrow meter
+- `123`: short meter
 
 > **Committee discussion**
-> - **Decision:** 
-> 
+> - **Decision:**
+>
 > LGTM with using hexadecimal id
-> 
+>
 > - **Notes:**
-> 
-> @sffc if we use them as `u16` , it is better to use hexa key, because the auxillary does not know about the number and maybe Bay64
-> 
+>
+> @sffc if we use them as `u16` , it is better to use hexa key, because the auxiliary does not know about the number and maybe Base64
+>
 > @younies That is a good idea, I will apply this
-> 
+>
 > @sffc another suggestion, `123/l` as a field delimiter
-
-
 
 #### Pre-built units tracker and generation
 
-In order to track the units ID and perform the code generation for units, we need to have a file (I prefer `.json` , it can be any type) to track the info of the units along with the units code generator to control the units updating / generation and so on, for example:
+To track the unit IDs and to generate the units code, we need a file (I prefer `.json`, but it can be any type) that tracks the info of the units, along with the units code generator, which controls how the units are updated and generated. For example, the file tracks:
 
-1. Unit CLDR ID
-    * Such as `meter`, `kilomerter/hour` ... etc
-1. Unit Category
-    * Such as `Length` for `meter`
-1. Units ID
-    * For exmple `meter` can has `123`, and the tool must keep `meter` always having a `123` and assign other number to any new unit. then track the number for the new unit too
-1. status: `active` or `deprecated`
-1. status in the code: `deprecated` --> it will be presented , `removed` --> it will not be represented (this will happen if the unit is deprecated before the first version of units in ICU4X).
-1. Conversion Factor , Base Unit, Quantity, Reciprocal Unit ... etc (this will come later)
-
+1. The unit's CLDR ID
+    - Such as `meter` and `kilometer-per-hour`.
+2. The unit's category
+    - Such as `Length` for `meter`.
+3. The unit ID
+    - For example, `meter` can have `123`. The tool must keep `123` for `meter` always, and assign another number to any new unit. Then it tracks the number of the new unit too.
+4. The status: `active` or `deprecated`.
+5. The status in the code: `deprecated` means the unit is present in the code, and `removed` means it is not (this happens if the unit was deprecated before the first version of units in ICU4X).
+6. The conversion factor, base unit, quantity, reciprocal unit, and so on (this will come later).
 
 This can look like:
 
 ```json
-
 {
   "next_id": 159,
   "units": {
@@ -483,25 +442,20 @@ This can look like:
     "old-unit":   { "id": 12,  "category": "length", "status": "removed" }
   }
 }
-
 ```
 
-
 > **Committee discussion**
-> - **Decision:** 
+> - **Decision:**
 > LGTM @sffc and @younies (@sffc suggest using TOML)
 > - **Notes:**
-> 
+>
 > @sffc, maybe use TOML syntax to make comments
 > We have them in datagen/source/data or provider/source/data
-> 
-
+>
 
 #### Unit aliases
 
-
-
-There are some units (that was exist before (deprecated)) and now they are having an alias so the users can still use them , for example: `week-person` -> `week`. [I do not know why CLDR committee still having them instead of deprecation, I need to as them in the next meeting.]
+Some units existed before and are deprecated now, and they have an alias, so users can still use them. For example: `week-person` -> `week`. [I do not know why the CLDR committee still has them instead of deprecating them. I need to ask them in the next meeting.]
 
 | Unit | Aliased to |
 | :--- | :--- |
@@ -509,163 +463,133 @@ There are some units (that was exist before (deprecated)) and now they are havin
 | `foodcalorie` | `kilocalorie` |
 | `dot`, `dot-per-inch`, `dot-per-centimeter` | `pixel`, `pixel-per-inch`, `pixel-per-centimeter` |
 
-
-**Proposing for the shape** to have them without assigning them an ID until we need that in the future, if the unit was having ID before, it will keep it.
+**Shape.** I propose to have them without an ID until we need that in the future. If the unit had an ID before, it keeps it.
 
 ```rust
 impl Duration {
-
-    
     // Unit Alias
     pub const METRIC_TON: PrebuiltUnit<Self> = Self::TONNE; // the replaced unit points to the new unit
 }
-
 ```
 
-**Proposing for the treatment**
-
-I propose not to include any of the unit aliases to the public API that was introduced before the first Units ICU4X release. Then we keep them as as alias for the other unit as above
-
+**Treatment.** I propose not to include in the public API any of the unit aliases that were introduced before the first ICU4X units release. Then we keep them as an alias for the other unit, as above.
 
 > **Committee discussion**
-> - **Decision:** 
+> - **Decision:**
 > LGTM based on the notes below
 > @younies and @sffc
-> 
+>
 > - **Notes:**
 > @sffc each unit alias is having its own ID, but if we could not find it in the CLDR data, we need to fall back to their pointer from the alias.
-> 
-> @younies Do you think 
+>
+> @younies Do you think
 
 ```rust=
 PreBuiltUnit (u16)
 
 Alias(u16, PreBuilt(u16))
-
-
 ```
 >@sffc we resolve them in the datagen, so, year-person most of the time will deduplicate against `year`
-
 
 ### Smart Units
 
 :::info
-The scope of the smart units here (for now), is to cover all the pre-built units in smart unit, and we will see later how we are going to extended to the composed units
+The scope of the smart units here (for now) is to cover all the pre-built units in smart units. We will see later how we are going to extend it to the composed units.
 
 **NOTE**
 
-Mixed units are a mix of single units from the same category, for example: `foot-and-inch` and there is no rule say if the can be mixed in unordered way
+Mixed units are a mix of single units from the same category, for example `foot-and-inch`. There is no rule that says whether they can be mixed in an unordered way.
 
-So, user can say `inch-and-foot`, `meter-millimeter-centimeter`.
+So, a user can say `inch-and-foot` or `meter-millimeter-centimeter`.
 
-In this section, we are only focussing for now for the cascading version, which 
+In this section, we focus for now only on the cascading version, in which:
 
-1. the units are sorted from the biggest to the smallest unit.
-2. the units are convertible to each other
-3. @sffc the units are integer multiple (not get in)
-4. @younies that the units are from the same system, you can have `foot-and-inch` and not `foot-and-centimeter` (suggestion)
+1. The units are sorted from the biggest to the smallest unit.
+2. The units are convertible to each other.
+3. @sffc: the units are integer multiples (not get in).
+4. @younies: the units are from the same system. You can have `foot-and-inch`, and not `foot-and-centimeter` (suggestion).
 
-So, Cascading Measurement Unit should be like `foot-and-inch` and not `inch-and-foot`
+So, a cascading measurement unit should be like `foot-and-inch`, and not `inch-and-foot`.
 
-We can generalize this later if we found users needs them.
+We can generalize this later if we find that users need it.
 
-**Remember** </br>
-A single unit is a special case of the cascading measurement unit.
+**Remember:** a single unit is a special case of the cascading measurement unit.
 
 :::success
-**Suggestion** </br>
-We can support also for a user to have the input unit in a unit and the output in another cascading measurement unit
+**Suggestion:** we can also let a user give the input in one unit and get the output in another cascading measurement unit.
 :::
 
+Smart units are units where the formatted and displayed units differ from the input units. For example:
 
+- The input unit is `meter`.
+- The locale is `en-US`.
+- The usage is `person-height`.
+- Then the output can be either `foot-and-inch` or `inch`, depending on the input value.
 
+This means that we need to design these important sections:
 
-Smart units are units that the units will be formatted and displayed are differ from the input units , for example:
-
-* input unit is `meter`
-* locale is `en-US`
-* usage is `person-height`
-* Then, the output can be either `foot-and-inch` or `inch` depending on the input value
-
-This means, that we need to design 3 to 4 important sections
-
-1. Units conversion: How are we going to convert from a pre-built unit to another per-built unit
-2. Precision in Conversion: There is a new proposal in CLDR coming soon, we need to adapt it (if it comes out).
-3. Cascading Units representation
-4. Cascading Units conversion
-5. Cascading Units formatting
-
+1. Units conversion: how we are going to convert from one pre-built unit to another pre-built unit.
+2. Precision in conversion: a new proposal is coming soon in CLDR, and we need to adapt to it (if it comes out).
+3. Cascading units representation
+4. Cascading units conversion
+5. Cascading units formatting
 
 #### Units conversion
 
-For now, the pre-built units are around 250 units, around 160 unit are simple, this leave us with less than 100 are pre-built unit and not simple.
+For now, there are around 250 pre-built units. Around 160 of them are simple, which leaves fewer than 100 pre-built units that are not simple.
 
-***Why this important !***
-
-Right now, we already having the conversion data for all the simple units, and in order to convert from simple to pre-built unit, we need to go through parsing process to get the single units (simple unit with square and prefix) in order to get the conversion factors and offset.
-
+**Why this is important.** Right now, we already have the conversion data for all the simple units. To convert from a simple unit to a pre-built unit, we need to go through the parsing process to get the single units (a simple unit with a power and a prefix), in order to get the conversion factors and the offset.
 
 ##### Data structure
 
-We propose having all the conversion info of all the pre-built units inroduced in stand alone in a Markers based on two thing
-1. Category
-2. Existence in UnitPreferences
-   * if they are unit preferences or not (including essentail units)
-   * We have only two group, tiny and heavy 
-       * (because the input can be from a different locale and the output will be in another)
+We propose to put the conversion info of all the pre-built units in standalone markers, based on two things:
 
+1. The category
+2. The existence in the unit preferences
+    - Whether the units are in the unit preferences or not (including the essential units).
+    - We have only two groups, tiny and heavy (because the input can be from one locale and the output in another).
 
+This means that we are going to have two markers per category. For example, for the category `length`:
 
-This means we are going to have two Markers per Categor, for Example:
+- `LengthUnitsInfoTinyV1`
+- `LengthUnitsInfoHeavyV1`
 
-* for category `legnth`:
-    * `LengthUnitsInfoTinyV1`
-    * `LenghtUnitsInfoHeavyV1`
+The needed information is:
 
-And the needed infomations are
-
-1. ConversionFactor {including the offset if exist}
-1. Base Unit ID
-    * Even within the same category, you can have multipe different quantities such as (electricity? I need to check the exact ones)
-1. Reciprocal Unit ID
-    * exmaple: `mile-per-gallon` to `liter-per-100-kilometer`
-
+1. The conversion factor (including the offset, if it exists)
+2. The base unit ID
+    - Even within the same category, you can have multiple different quantities, such as (electricity? I need to check the exact ones).
+3. The reciprocal unit ID
+    - Example: `mile-per-gallon` to `liter-per-100-kilometer`.
 
 ##### Impact
 
-
-This will make the conversion between any two pre-built unit very fast while the user only load the needed category only.
-
+This makes the conversion between any two pre-built units very fast, while the user loads only the needed category.
 
 ##### Alternative solution
 
-Keep only the simple units (categorized), then add all the single units of the none simple units in the data, which still a chunck of data (datawise maybe there are some benifits or some drawbacks, but diffenitly more calculations that are needed for now)
-
+Keep only the simple units (categorized), and then add all the single units of the non-simple units to the data, which is still a chunk of data. (Data-wise, maybe there are some benefits or some drawbacks, but definitely more calculations are needed for now.)
 
 > **Committee discussion**
-> - **Decision:** 
-> LGTM for having conversion data and the reciprocal ID, but we need to find a way to eleminate the base ID
+> - **Decision:**
+> LGTM for having conversion data and the reciprocal ID, but we need to find a way to eliminate the base ID
 > @younies and @sffc
 > - **Notes:**
-> 
+>
 > @sffc we can try to have the units grouped by quantity so we will not need the base unit id
-> 
-> @younies we can use the base id for now, so the units formatting split have the same as the units conversion split by 
+>
+> @younies we can use the base id for now, so the units formatting split have the same as the units conversion split by
 >
 > @sffc putting them by quantity for now, give us a technical advantage
-> @younies I will design the units ids by quantity for now. and try to elemenate the need for the base unit id.
-
-
-
+> @younies I will design the units ids by quantity for now. and try to eliminate the need for the base unit id.
 
 #### Cascading units representation
 
 ##### Structure
 
-We can have something like (From AI, approved by me)
+We can have something like this (from AI, approved by me):
 
 ```rust
-
 /// The units of a cascading unit, from the largest to the smallest.
 /// Up to five units need no allocation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -678,8 +602,6 @@ pub(crate) enum PrebuiltCascadingUnitsVec<C: MeasureUnitCategory> {
     Multi(Vec<PrebuiltUnit<C>>),
 }
 
-
-
 /// A cascading unit, such as `foot-and-inch`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PrebuiltCascadingUnit<C: MeasureUnitCategory>(CascadingUnitsVec<C>);
@@ -690,25 +612,20 @@ impl<C: MeasureUnitCategory> From<PrebuiltUnit<C>> for PrebuiltCascadingUnit<C> 
         Self(CascadingUnitsVec::One(unit))
     }
 }
-
 ```
 
 > **Committee discussion**
-> - **Decision:** 
+> - **Decision:**
 > LGTM with @sffc suggestions
-> @sffc and @younies 
+> @sffc and @younies
 > - **Notes:**
-> @sffc we need the internal representation as it is and we can have a const constructor, and we can question if we need One or not, and then we can have a  constant constructor for it to
-
-
+> @sffc we need the internal representation as it is and we can have a const constructor, and we can question if we need One or not, and then we can have a constant constructor for it too
 
 ##### Constants of the pre-built cascading units
 
-The constants are of a  category, next to the pre-built units:
-
+The constants are in the category, next to the pre-built units:
 
 ```rust
-
 impl Length {
     pub const FOOT: PrebuiltUnit<Self> = PrebuiltUnit::new(50);
     pub const INCH: PrebuiltUnit<Self> = PrebuiltUnit::new(66);
@@ -716,10 +633,9 @@ impl Length {
     pub const FOOT_AND_INCH: CascadingUnit<Self> =
         CascadingUnit(CascadingUnitsVec::Two([Self::FOOT, Self::INCH]));
 }
-
 ```
 
-- One category for all the parts. Every part has the same C, so a unit of another category in the list is a compile error.
+- **One category for all the parts.** Every part has the same `C`, so a unit of another category in the list is a compile error.
 - **Up to five units inline.** `Multi` is for more. The unit preferences have 6 cascading units, and each one has 2 parts:
     - `foot-and-inch`
     - `meter-and-centimeter`
@@ -730,19 +646,15 @@ impl Length {
 - **No ID of its own**, because CLDR has no entry for a mixed unit.
 - **Only `CascadingUnit<C>` is public.** The list is private, so we can change how many units are inline later.
 
-
 > **Committee discussion**
 > - **Decision:** LGTM to have constants for CascadingPreBuiltUnit
 > @younies  and @sffc
-> 
+>
 > - **Notes:**
-
-
 
 ##### Checking the cascading units
 
-Next time then, I need to add the data first and then test this.
-
+Next time, I need to add the data first, and then test this.
 
 ```rust
 /// Assumed: true when the two units convert to each other (they have the same base unit).
@@ -797,8 +709,6 @@ impl<C: MeasureUnitCategory> CascadingUnitsVec<C> {
     }
 }
 ```
-
-
 
 <style>
 /* Heading colors by depth, for HackMD. GitHub shows this block as text. */
