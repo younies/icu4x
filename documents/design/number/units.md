@@ -1,4 +1,4 @@
-# Units in ICU4X: pre-built units, composed units, and their data
+# Units in ICU4X: pre-built units, mixed unit and smart units
 
 | | |
 | :--- | :--- |
@@ -276,7 +276,7 @@ Do we recommend the current name `CategorizedFormatter`?
 > - **Decision:** TBD
 > - **Notes:**
 
-### Problem 4: The split into `Core`, `Extended`, and `Outlier`
+### Problem 4: The split into `Core`, `Extended`, and `Outliers`
 
 Distinguishing between `Core` and `Extended` causes some issues:
 
@@ -496,9 +496,25 @@ This can look like:
 > We have them in datagen/source/data or provider/source/data
 > 
 
+<details>
+<summary>IMPORTANT: Handling CLDR category changes</summary>
+
+##### Handling CLDR category changes
+
+`units_tracker.yaml` separates the permanent ICU4X `name` from an optional `cldr` lookup name, so CLDR category changes do not break ICU4X APIs or data markers. Pre-graduation checks and change-handling rules are tracked in the umbrella issue [#8863](https://github.com/unicode-org/icu4x/issues/8863) (*Umbrella: Pre-graduation audit of unit IDs, names, and categories*).
+
+- **Category rename (or mismatch like `concentr` vs. `concentration`):** Keep `name` fixed in `units_tracker.yaml` and update `cldr` so only datagen's lookup changes. If we also expose the new name in Rust, add a type alias (like `Dangi` -> `KoreanTraditional` in `components/calendar/src/cal/mod.rs`) so baked data is stored once:
+
+```rust
+pub type UnitsNamesTallCoreV1 = UnitsNamesLengthCoreV1;
+```
+
+- **Unit moving between categories (like `proportion-karat` -> `concentr-karat` in CLDR-9170):** `CategorizedMeasureUnit<OldCat>` and `CategorizedMeasureUnit<NewCat>` are distinct types, so keep (or deprecate) the old constructor for compatibility and let datagen resolve the unit via a per-unit CLDR override or tracker-driven lookup.
+- **CLDR dropping category prefixes (planned in UTS #35):** Public ICU4X categories stay intact because `units_tracker.yaml` owns category membership; datagen switches from CLDR's category map to fetching each category's tracked units directly.
+</details>
+
 
 #### Unit Aliases
-
 
 
 There are some units (that was exist before (deprecated)) and now they are having an alias so the users can still use them , for example: `week-person` -> `week`. [I do not know why CLDR committee still having them instead of deprecation, I need to as them in the next meeting.]
@@ -738,10 +754,11 @@ impl Length {
 > - **Notes:**
 
 
-
+<details>
+<summary>Checking the Cascading Units</summary>
 **Checking the Cascading Units**
 
-Next time then, I need to add the data first and then test this.
+This is an internal implementation part, leaving here just as FYI (still need to be polished)
 
 
 ```rust
@@ -797,7 +814,260 @@ impl<C: MeasureUnitCategory> CascadingUnitsVec<C> {
     }
 }
 ```
+</details>
+    
+    
+<details>
+<summary>Cascading Units Formatting</summary>
 
+#### Cascading Units Formatting
+
+TBD.
+
+> NOTE: it will be just normal units formatting combined with list formatting.
+
+</details>
+
+
+### Smart Units Data
+
+Smart units use the CLDR [unit preferences](https://www.unicode.org/cldr/charts/49/supplemental/unit_preferences.html), which are **the source of the information** that smart units need.
+
+:::info
+**Quick Summary**
+    
+> We can jumb to [my UTW presentation](https://younies.github.io/talks/2026-10-utw-beyond-meters-and-miles/slides.html#/cldr)
+
+Unit preferences give the units that fit a region, a usage, and range of values.
+
+**What CLDR gives for one usage and region**
+
+CLDR gives an ordered list of choices. Each choice has two things:
+
+1. **A unit, chosen by the value:** each choice has a unit and an optional threshold (`geq`). The first choice whose threshold the amount reaches is used.
+    * For `person-height` in `US`: `foot-and-inch` from 3 feet up, otherwise `inch`.
+2. **A precision for the smallest unit:** each choice can have a rounding rule (`skeleton`). For a mixed unit, it applies to the smallest unit, and the bigger units are whole numbers.
+    * For `road` in `US`: a distance of 100 feet or more rounds to the nearest 50 feet (`precision-increment/50`).
+    * `person-height` has no rounding rule, so the smallest unit rounds to a whole number: `6.929 in` --> `7 in`.
+
+**Example**
+
+* locale `en-US` --> region `US`
+* usage `person-height`
+* input `1.7 meters`
+* CLDR gives `US` two choices: `foot-and-inch` from 3 feet up, otherwise `inch`
+* output `5 ft 7 in`
+
+> 1. Convert to the biggest unit only: `1.7 meters` --> `5.577 ft`
+> 2. Keep the whole feet: `5 ft`, with a remainder of `0.577 ft`
+> 3. Convert the remainder to the next unit: `0.577 ft` --> `6.929 in`
+> 4. Round the last unit: `6.929 in` --> `7 in`
+> 5. Result: `5 ft 7 in`
+
+:::
+
+#### Design of the Data Marker for the Unit Preferences
+
+**Problem statement**
+
+CLDR has unit preferences data for every category and for every usage. Smart units should load as little data as possible. This covers two kinds of data:
+
+* the unit preferences data itself
+* the names data that formats the output units
+
+**Background**
+
+* **Split by category:** the names data is already split by category. So the unit preferences data is split by category too.
+* **Split by tier:** the names data is also split by tiers, and the tiers come from the unit preferences:
+    * `tiny` has the units that the region of the locale prefers **And the essential units**.
+    * `tiny` and `light` together have every unit in the unit preferences, for all regions.
+    * `heavy` has the units outside the unit preferences. Smart units do not use it. It is only needed when the user asks for a specific output unit, and that is the normal formatter.
+
+**Question**
+
+Should the unit preferences data be split further, by usage, or not? The two options below answer this.
+
+##### **Option 1:** split the unit preferences data per category
+
+Each category gets its own **standalone** unit preferences data marker:
+
+```rust=
+    UnitsPreferencesAreaV1,          "Unit preferences for area units.";
+    UnitsPreferencesDurationV1,      "Unit preferences for duration units.";
+    /// etc. 
+```
+    
+
+
+* The marker has no locale.
+* The auxiliary key is the region and the usage: `<region>/<usage>`.
+* Example: `US/person-height`.
+
+The data struct can look as follows:
+
+```rust=
+/// The preferences of one usage in one region, in CLDR's order.
+///
+/// Every category's marker uses this one struct,
+/// the same way the names markers all use `UnitsDisplayNames`.
+pub struct UnitPreferences<'data> {
+    pub pref_units: VarZeroVec<'data, UnitPreferenceChoiceULE>,
+}
+
+/// One choice in the list.
+pub struct UnitPreferenceChoice<'data> {
+    /// The unit IDs, biggest first: one ID for `inch`, two for `foot-and-inch`.
+    /// The IDs carry no category type, because the marker gives the category.
+    pub unit_ids: ZeroVec<'data, u16>,
+
+    /// Use this unit when the amount in it is at least this value.
+    /// `None` when CLDR gives no `geq`.
+    pub geq: Option<Geq>,
+
+    /// CLDR's `skeleton`. `None` when CLDR gives none.
+    pub precision: Option<Precision>,
+}
+
+/// CLDR's `geq`, stored exactly: value = mantissa / 10^scale.
+/// `0.5` is (5, 1), `2.5` is (25, 1), `300` is (300, 0).
+pub struct Geq {
+    pub mantissa: u16,
+    pub scale: u8,
+}
+
+/// TBD: how ICU4X represents the precision.
+pub struct Precision;
+```
+
+:::info
+
+<ins>**Fallback in CLDR**</ins>
+
+* **Usage first:** CLDR finds the usage inside the category.
+    * If the usage is missing, cut it at the last `-` and try again.
+    * Example: `person-height` --> `person` --> `default`.
+    * Every category has a `default` usage, so this always ends.
+* **Then the region:** CLDR finds the region inside that usage.
+    * If the region is missing, use `001`.
+    * Every usage has a `001` entry, so this always ends.
+
+<ins>**Fallback in ICU4X Option 1**</ins>
+
+A key in ICU4X does not fall back by itself, so the formatter does the steps. The key is `<region>/<usage>`.
+
+1. **Get the region from the locale:** use `-u-rg` if present, then the region of the locale, then the likely region, then `001`.
+2. **Find the usage:** ask for `001/<usage>`.
+    * If it is missing, cut the usage at the last `-` and ask again, ending at `default`.
+    * This works because every usage has a `001` entry.
+3. **Find the region:** ask for `<region>/<usage>` with the usage from step 2.
+    * If it is missing, use the `001/<usage>` data from step 2.
+4. **Pick the unit:** go through the list and take the first unit whose `geq` the amount reaches.
+
+Examples:
+
+* `en-US`, `person-height`: `001/person-height` exists, and `US/person-height` exists, so the US list is used.
+* `de-CH`, `road`: `001/road` exists, and `CH/road` does not, so the `001` list is used.
+
+Datagen writes only the pairs that CLDR lists.
+    
+
+
+:::
+
+    
+
+**Pros**
+
+* **Same shape as the existing formatter:** the smart units formatter is categorized too, with the same three constructors: `try_new_long`, `try_new_short`, and `try_new_narrow`. The usage is a value passed to the constructor.
+* **No API change for a new usage:** when CLDR adds a usage, only the data changes. There is no new marker and no new constructor.
+
+```rust=
+SmartUnitsFormatter::<Length>::try_new_long(prefs, "person-height")?;
+```
+
+**Cons**
+
+* **The lookup is on our side:** the formatter must pick the usage and the region itself, with the fallback steps for both.
+* **More data than needed:** the marker holds every usage of the category. A user who only wants `person-height` also gets the data for `road` and the other length usages.
+    * In CLDR 49, [units.xml](https://github.com/unicode-org/cldr/blob/46b7651f1f1f9128cac5a1a7533cfdc51fdb69dd/common/supplemental/units.xml#L455), the length marker holds 9 usages and 47 lists, of which 15 are distinct.
+    
+
+##### **Option 2: split the unit preferences data per category and usage**
+
+Each category and usage gets its own data marker. All markers use the same struct.
+
+* **Marker:** onne stand alone per category and usage, such as `UnitsPreferencesLengthPersonHeightV1`.
+* **Auxiliary key:** region only.
+
+*Data struct*
+
+> Same as option 1.
+
+###### Markers
+
+```rust=
+UnitsPreferencesLengthDefaultV1,      "Unit preferences for length units.";
+UnitsPreferencesLengthPersonHeightV1, "Unit preferences for the height of a person.";
+UnitsPreferencesLengthRoadV1,         "Unit preferences for road distances.";
+UnitsPreferencesMassDefaultV1,        "Unit preferences for mass units.";
+UnitsPreferencesMassPersonV1,         "Unit preferences for the weight of a person.";
+// ... etc.
+
+```
+
+    
+**Constructors**
+
+With a marker per usage, the plain API is one constructor per width and usage. Examples:
+
+* `SmartUnitsFormatter::<Length>::try_new_long_person_height()`
+* `SmartUnitsFormatter::<Length>::try_new_short_person_height()`
+* `SmartUnitsFormatter::<Length>::try_new_narrow_road()`
+* `SmartUnitsFormatter::<Mass>::try_new_long_person()`
+
+**Pros**
+
+* **Minimal data:** the formatter loads the preferences of one usage only.
+* **Usage known at compile time:** the constructor names the usage, so there is no usage lookup and no usage fallback at run time.
+
+**Cons**
+
+* **More API to maintain:** every usage that CLDR adds means new constructors, one per width.
+    * In CLDR 49, length has 9 usages, so 27 constructors for length alone.
+
+**Proposal (from AI)**
+
+Make the usage a generated type that names its marker. Then there is one constructor per width, and a new CLDR usage adds only a generated type and a marker.
+
+```rust=
+/// A usage of the category `C`. It names the marker with its preferences.
+pub trait UnitUsage<C: MeasureUnitCategory> {
+    type PreferencesMarker: DataMarker;
+}
+
+/// Generated, like the unit constants: one type per CLDR usage.
+pub struct PersonHeight;
+impl UnitUsage<Length> for PersonHeight {
+    type PreferencesMarker = UnitsPreferencesLengthPersonHeightV1;
+}
+
+impl<C: MeasureUnitCategory> SmartUnitsFormatter<C> {
+    /// One constructor per width, for every usage of the category.
+    pub fn try_new_long<U: UnitUsage<C>>(prefs: SmartUnitsFormatterPreferences, usage: U) -> Result<Self, DataError>;
+}
+
+// Use:
+SmartUnitsFormatter::<Length>::try_new_long(prefs, usage::PersonHeight)?;
+```
+    
+
+
+> **Committee discussion (unit preferences data: Option 1 or Option 2)**
+> - **Questions:**
+>     - Option 1 (marker per category) or Option 2 (marker per category and usage)?
+>     - If Option 2: one constructor per width and usage, or the usage as a generated type?
+> - **Notes:**
+> - **Decision:** TBD
 
 
 <style>
