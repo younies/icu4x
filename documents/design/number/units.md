@@ -880,12 +880,13 @@ CLDR has unit preferences data for every category and for every usage. Smart uni
 * **Split by category:** the names data is already split by category. So the unit preferences data is split by category too.
 * **Split by tier:** the names data is also split by tiers, and the tiers come from the unit preferences:
     * `tiny` has the units that the region of the locale prefers **And the essential units**.
+        - NOTE: if want to format the units in `tiny`, we have to support the conversion from the other units especially `light`, because the user can format `foot` in `fr-FR`. Therefore, the converter must convert from `foot` to `meter` and so on.
     * `tiny` and `light` together have every unit in the unit preferences, for all regions.
     * `heavy` has the units outside the unit preferences. Smart units do not use it. It is only needed when the user asks for a specific output unit, and that is the normal formatter.
 
 **Question**
 
-Should the unit preferences data be split further, by usage, or not? The two options below answer this.
+Should the unit preferences data be split by category only, or further, by usage? The two options below answer this.
 
 ##### **Option 1:** split the unit preferences data per category
 
@@ -900,8 +901,8 @@ Each category gets its own **standalone** unit preferences data marker:
 
 
 * The marker has no locale.
-* The auxiliary key is the region and the usage: `<region>/<usage>`.
-* Example: `US/person-height`.
+* The auxiliary key is the region and the usage: `<usage>/<region>`.
+* Example: `person-height/US`.
 
 The data struct can look as follows:
 
@@ -939,7 +940,8 @@ pub struct Geq {
 pub struct Precision;
 ```
 
-:::info
+<details>
+<summary>Fallback Rules</summary>
 
 <ins>**Fallback in CLDR**</ins>
 
@@ -971,8 +973,7 @@ Examples:
 Datagen writes only the pairs that CLDR lists.
     
 
-
-:::
+</details>
 
     
 
@@ -1029,11 +1030,14 @@ With a marker per usage, the plain API is one constructor per width and usage. E
 
 * **Minimal data:** the formatter loads the preferences of one usage only.
 * **Usage known at compile time:** the constructor names the usage, so there is no usage lookup and no usage fallback at run time.
+    - And easy for the user to locate the `usage`
 
 **Cons**
 
 * **More API to maintain:** every usage that CLDR adds means new constructors, one per width.
     * In CLDR 49, length has 9 usages, so 27 constructors for length alone.
+    
+* **Maintenance**: Maintaining the change of the usage will affect the API each time. 
 
 **Proposal (from AI)**
 
@@ -1067,7 +1071,165 @@ SmartUnitsFormatter::<Length>::try_new_long(prefs, usage::PersonHeight)?;
 >     - Option 1 (marker per category) or Option 2 (marker per category and usage)?
 >     - If Option 2: one constructor per width and usage, or the usage as a generated type?
 > - **Notes:**
-> - **Decision:** TBD
+    
+>    @younies: I think having option 1 first, then test for option 2.
+>
+>    @sffc:  I think per application  the user can need more usage per application for lenght, it make sense to start with Auxillary key first for usage and then we check the impact for the option 2.
+> - **Decision:** 
+> LGTM @sffc @younies
+
+
+## Composed Units (example: `square-foot-per-hour`)
+
+### What is a composed unit?
+
+A **composed unit** is a unit with no CLDR display-name entry of its own. The formatter builds its localized name from smaller pre-built units and CLDR's combining patterns.
+
+It is formed from simple units using SI or binary prefixes, powers, multiplication, division (`-per-`), and an optional numeric constant after `-per-`.
+
+| Kind | Has own CLDR entry? | Examples |
+| :--- | :--- | :--- |
+| Pre-built | Yes | `meter`, `kilogram`, `mile-per-hour`, `liter-per-100-kilometer` |
+| Composed | No (built from parts) | `kilonewton`, `square-second`, `kilogram-meter`, `square-foot-per-hour`, `gallon-per-100-mile` |
+
+CLDR relies on composition because valid combinations are open-ended. It still stores explicit entries for common non-simple units where combining parts changes spelling or wording, such as Spanish `kilómetros` (versus `kilo{0}` + `metros` = `kilometros`) or English short `mph` for `mile-per-hour`.
+
+### How CLDR formats a composed unit
+
+CLDR builds a composed unit from three inputs for a given locale and width ([UTS #35 Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#compound-units)):
+
+- Pre-built unit patterns, including `perUnitPattern` (28 units have one in CLDR 49).
+- Combining patterns for `per`, `times`, `power2`, `power3`, and SI or binary prefixes.
+- Grammatical derivation rules for plural, plus gender and case in `long` width ([Grammatical Derivations](https://www.unicode.org/reports/tr35/tr35-general.html#Grammatical_Derivations)).
+
+<details>
+<summary>Step-by-step CLDR algorithm</summary>
+
+To format a value with a unit ID, CLDR runs these steps. Throughout, the derivation rules pick each part's plural form (and gender or case in `long` width).
+
+1. Normalize the unit ID: sort products, merge repeated units and extra `-per-` tokens, and fold constants into one constant after `-per-`. Numerator constants are deprecated. For example, `hour-kilowatt` becomes `kilowatt-hour`, `foot-per-second-per-second` becomes `foot-per-square-second`, and `per-10-10-meter` becomes `per-100-meter`.
+2. If the whole unit already has a CLDR entry, use it and stop. Reuse a pre-built entry for any smaller segment too, such as `square-kilometer` instead of `square` plus `kilometer` ([Precomposed Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#precomposed-compound-units)).
+3. Split at `-per-` into a numerator and a denominator. Either side can be empty, not both.
+4. Build each single unit from its base name (without `{0}`), wrapped in its prefix pattern, then its power pattern. In `long` width, lowercase the inner name first if the prefix or power pattern has no space.
+5. If a side has more than one unit, join them left to right with `times`.
+6. If there is a denominator, attach it to the numerator:
+    - If it is one unit with a `perUnitPattern` and no constant, plug the numerator into that pattern.
+    - If it starts with a constant like `100`, format the denominator with that constant and its plural form, then join with `per`.
+    - Otherwise, join the numerator with the denominator's `one` form using `per`.
+7. Insert the formatted number at `{0}`.
+
+</details>
+
+#### Building on pre-built units
+
+The main idea behind our design is to reuse pre-built units as high up as possible, and only compose what is missing. The colors below show how much of a unit comes directly from CLDR:
+
+- 🟢 <code style="color:#188038;background:#e6f4ea">pre-built</code>: direct CLDR lookup, no composition.
+- 🔵 <code style="color:#1967d2;background:#e8f0fe">partial</code>: reuses at least one pre-built part and combines the rest.
+- 🟠 <code style="color:#b06000;background:#fef7e0">composed</code>: built from smaller units and combining patterns.
+
+```mermaid
+flowchart TD
+    A["Normalize unit ID"] --> B{"Whole unit pre-built?"}
+    B -->|Yes| P["Pre-built<br/>Use CLDR entry and stop"]
+    B -->|No| C{"Split on -per-<br/>(num and den)"}
+
+    C -->|Both pre-built| S1["Semi-prebuilt<br/>prebuilt-per-prebuilt<br/>(no constant)"]
+    C -->|Only den or no num| S3["Per-prebuilt<br/>composed-per-prebuilt"]
+    C -->|Only num pre-built| S2["Prebuilt-per-composed"]
+    C -->|Neither or no -per-| S4["Fully composed"]
+
+    S1 --> J["Attach denominator, if any<br/>perUnitPattern, constant + per, or per"]
+    S3 -->|empty num| J
+    S3 -->|has num| CS["Compose missing side(s)<br/>join single units with times"]
+    S2 --> CS
+    S4 --> CS
+    CS --> J
+    J --> N["Insert number at {0}"]
+
+    classDef neutral fill:#f1f3f4,stroke:#5f6368,color:#202124
+    classDef prebuilt fill:#e6f4ea,stroke:#188038,color:#0d3b1e
+    classDef partial fill:#e8f0fe,stroke:#1967d2,color:#0d2b5c
+    classDef composed fill:#fef7e0,stroke:#b06000,color:#4a2800
+
+    class A,B,C,J,N neutral
+    class P prebuilt
+    class S1,S2,S3 partial
+    class S4,CS composed
+```
+
+- 🟢 **Pre-built:** <code style="color:#188038;background:#e6f4ea">kilometer-per-hour</code> uses its own entry (`3 kilometers per hour`).
+- 🔵 **Semi-prebuilt:** <code style="color:#188038;background:#e6f4ea">square-foot</code>-per-<code style="color:#188038;background:#e6f4ea">hour</code> uses `hour`'s `perUnitPattern` (`3 sq ft/h`, `short`), while <code style="color:#188038;background:#e6f4ea">newton</code>-per-<code style="color:#188038;background:#e6f4ea">millimeter</code> uses `per` (`3 newtons per millimeter`).
+- 🔵 **Per-prebuilt:** <code style="color:#b06000;background:#fef7e0">kilogram-meter</code>-per-<code style="color:#188038;background:#e6f4ea">second</code> composes the numerator, then attaches `second` (`3 kilogram-meters per second`). With no numerator, per-<code style="color:#188038;background:#e6f4ea">second</code> gives `3 per second`.
+- 🔵 **Prebuilt-per-composed:** <code style="color:#188038;background:#e6f4ea">foot</code>-per-<code style="color:#b06000;background:#fef7e0">square-second</code> composes the denominator, then attaches it (`3 feet per square second`). A constant counts as composed: <code style="color:#188038;background:#e6f4ea">gallon</code>-per-<code style="color:#b06000;background:#fef7e0">100-mile</code> gives `3 gallons per 100 miles`.
+- 🟠 **Fully composed:** <code style="color:#b06000;background:#fef7e0">kilogram-meter</code>-per-<code style="color:#b06000;background:#fef7e0">square-second</code> composes both sides, then joins them (`3 kilogram-meters per square second`). Without `-per-`, <code style="color:#b06000;background:#fef7e0">kilogram-meter</code> gives `3 kilogram-meters`.
+
+Inside each composed side, every single unit stops at its largest pre-built part (the `cubic-millimeter` step is noted in the spec gaps below):
+
+```mermaid
+flowchart LR
+    U["Single unit"] --> U1{"Pre-built?"}
+    U1 -->|Yes| G["Own entry<br/>kilogram, square-foot"]
+    U1 -->|No| U2{"Without power<br/>pre-built?"}
+    U2 -->|Yes| B["Pre-built + power<br/>square-second, cubic-millimeter"]
+    U2 -->|No| O["Simple + prefix (+ power)<br/>kilonewton, square-hectometer"]
+
+    classDef neutral fill:#f1f3f4,stroke:#5f6368,color:#202124
+    classDef prebuilt fill:#e6f4ea,stroke:#188038,color:#0d3b1e
+    classDef partial fill:#e8f0fe,stroke:#1967d2,color:#0d2b5c
+    classDef composed fill:#fef7e0,stroke:#b06000,color:#4a2800
+
+    class U,U1,U2 neutral
+    class G prebuilt
+    class B partial
+    class O composed
+```
+
+<details>
+<summary>Examples by case (English, long unless noted)</summary>
+
+| Case | Input | Patterns applied | Output |
+| :--- | :--- | :--- | :--- |
+| Whole unit pre-built | `3 mile-per-hour` (`short`) | Own entry `{0} mph` (no composition) | `3 mph` |
+| SI prefix | `3 kilonewton` | `kilo{0}` + `newtons` | `3 kilonewtons` |
+| Binary prefix | `3 kibibyte` | `kibi{0}` + `bytes` | `3 kibibytes` |
+| Power | `3 square-second` | `square {0}` + `seconds` | `3 square seconds` |
+| Prefix and power | `3 square-hectometer` | `hecto{0}`, then `square {0}`, on `meters` | `3 square hectometers` |
+| Product (`times`) | `3 kilogram-meter` | `{0}-{1}`: `kilogram` (`one`), `meters` (`other`) | `3 kilogram-meters` |
+| `per` with `perUnitPattern` | `3 square-foot-per-hour` (`short`) | Pre-built `sq ft` + `{0}/h` (not `ft²/hr`) | `3 sq ft/h` |
+| `per` without `perUnitPattern` | `3 newton-per-millimeter` | `{0} per {1}` with `millimeter` (`one`) | `3 newtons per millimeter` |
+| `per` with constant | `3 gallon-per-100-mile` | `100` makes `mile` plural; uses `per` | `3 gallons per 100 miles` |
+| Empty numerator | `3 per-second` | No numerator; `second`'s `{0} per second` | `3 per second` |
+| Product, power, and `per` | `3 kilogram-meter-per-square-second` | `times` on numerator; singular `power2` on denominator | `3 kilogram-meters per square second` |
+
+</details>
+
+<details>
+<summary>Locale-specific rule examples (long)</summary>
+
+In CLDR 49, `grammaticalDerivations` defines rules for `root`, `de` (accusative case on the denominator of `per`), and `fr` (plural and gender).
+
+| Rule | Locale and input | Why | Output |
+| :--- | :--- | :--- | :--- |
+| Lowercase on no-space pattern | `de`, `3 square-second` | `Quadrat{0}` has no space, so `Sekunden` lowercases | `3 Quadratsekunden` |
+| Product plural | `fr`, `3 kilogram-meter` | `fr` keeps both `times` parts plural | `3 kilogrammes-mètres` |
+| Power gender and plural | `fr`, `1` and `3 square-second` | `seconde` is feminine (`carrée` / `carrées`) | `1 seconde carrée`, `3 secondes carrées` |
+| Reversed `per` order | `ko`, `3 square-foot-per-hour` | `hour` `perUnitPattern` is `시간당 {0}` (`per` is `{1}당 {0}`) | `시간당 3제곱피트` |
+
+</details>
+
+<details>
+<summary>CLDR spec gaps to keep in mind for the design</summary>
+
+- **Powers above 3:** The UTS #35 grammar allows `pow2` through `pow15`, but CLDR 49 only ships `power2` and `power3` patterns.
+- **Placeholder position:** The UTS #35 pseudocode removes `{0}` from the first unit and puts it back at the start or end of the final string. It fails when `{0}` is in the middle (such as Swahili `futi {0} za mraba`, where keeping `{0}` inside the numerator with `{0} kwa saa` yields `futi 3 za mraba kwa saa`), and does not specify patterns with no `{0}` (such as Arabic `second` `one`: `ثانية`, `two`: `ثانيتان`).
+- **Pre-built sub-segments:** The prose says to reuse a pre-built entry for any segment (showing `square-kilometer`), but the numbered pseudocode always expands down to the simple unit. It also does not explicitly state whether to stop at a pre-built prefixed unit under a power (such as `millimeter` inside `cubic-millimeter`).
+- **Pseudocode vs. `grammaticalFeatures.xml`:** In `patternTimes`, the pseudocode applies `times0` to every unit in a product (including the last) and applies `power0` to the unit instead of the power pattern, contradicting the comments in `grammaticalFeatures.xml`.
+
+</details>
+    
+
+
 
 
 <style>
