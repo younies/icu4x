@@ -563,7 +563,7 @@ Alias(u16, PreBuilt(u16))
 >@sffc we resolve them in the datagen, so, year-person most of the time will deduplicate against `year`
 
 
-### Smart Units
+## Smart Units
 
 :::info
 The scope of the smart units here (for now), is to cover all the pre-built units in smart unit, and we will see later how we are going to extended to the composed units
@@ -829,7 +829,7 @@ TBD.
 </details>
 
 
-### Smart Units Data
+### Smart Units Data & API
 
 Smart units use the CLDR [unit preferences](https://www.unicode.org/cldr/charts/49/supplemental/unit_preferences.html), which are **the source of the information** that smart units need.
 
@@ -866,7 +866,7 @@ CLDR gives an ordered list of choices. Each choice has two things:
 
 :::
 
-#### Design of the Data Marker for the Unit Preferences
+### Design of the Data Marker for the Unit Preferences
 
 **Problem statement**
 
@@ -1228,6 +1228,61 @@ In CLDR 49, `grammaticalDerivations` defines rules for `root`, `de` (accusative 
 
 </details>
     
+### Composed Units API
+
+The API is categorized, the same as for pre-built and smart units. The formatter (`CoreUnitFormatter<C>`, a working name) takes one unit type, `CoreUnit<C>`, and has one constructor per width.
+
+```rust=
+// A pre-built unit is one type of core unit.
+let unit = CoreUnit::Prebuilt(Speed::MILE_PER_HOUR);
+let formatter = CoreUnitFormatter::<Speed>::try_new_short(prefs, unit)?;
+formatter.format_fixed_decimal(&value); // "3 mph"
+
+// A unit from its ID. The parser picks the type: here, semi-prebuilt.
+let unit = CoreUnit::<Speed>::try_from_str("foot-per-minute")?;
+let formatter = CoreUnitFormatter::<Speed>::try_new_short(prefs, unit)?;
+formatter.format_fixed_decimal(&value); // "3 ft/min"
+```
+
+### Core unit
+
+`CoreUnit<C>` is an enum that can represent any unit of the category `C`, pre-built or composed. The name comes from UTS #35's "core unit ID", not from the `Core` tier. It holds one of five types, by what is pre-built in the unit:
+
+```rust=
+pub enum CoreUnit<C: MeasureUnitCategory> {
+    Prebuilt(PrebuiltUnit<C>),
+    SemiPrebuilt(SemiPrebuiltUnit),
+    PerPrebuilt(PerPrebuiltUnit),
+    PrebuiltPerComposed(PrebuiltPerComposedUnit),
+    FullyComposed(FullyComposedUnit),
+}
+```
+
+| Type | What is pre-built | Example | What it stores |
+| :--- | :--- | :--- | :--- |
+| `PrebuiltUnit<C>` | The whole unit | `kilometer-per-hour` | The unit ID |
+| `SemiPrebuiltUnit` | Both sides of `-per-` | `square-foot-per-hour` | Two unit IDs |
+| `PerPrebuiltUnit` | Only the denominator | `kilogram-meter-per-second` | Single units, and a unit ID |
+| `PrebuiltPerComposedUnit` | Only the numerator | `gallon-per-100-mile` | A unit ID, single units, and the constant |
+| `FullyComposedUnit` | Neither side | `kilogram-meter-per-square-second` | Single units, and the constant |
+
+- A unit ID is the `u16` ID of a pre-built unit. A side's ID has no category, because the two sides can be in different categories: `square-foot` is an area, and `hour` is a duration.
+- The single units are today's list (`SingleUnitVec`): each has a power, a prefix, and a unit ID.
+- A side can be empty: `per-second` is per-prebuilt, and `kilogram-meter` is fully composed.
+
+The type tells the formatter which path of the diagram above to follow.
+
+### Parsing a core unit
+
+`CoreUnit::<C>::try_from_str` picks the type once. The type depends only on the unit and the list of pre-built units, not on the locale.
+
+1. Parse the unit ID into single units and a constant, as today's `MeasureUnit` parser does, and normalize it.
+2. If the whole unit is pre-built, return `Prebuilt`.
+3. If not, split at `-per-` and check each side. A pre-built side keeps only its unit ID, and a composed side keeps its single units. A denominator with a constant is always composed.
+
+> **Committee discussion**
+> - **Decision:** TBD
+> - **Notes:**
 
 
 
