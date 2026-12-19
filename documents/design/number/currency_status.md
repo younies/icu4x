@@ -134,20 +134,31 @@ We already split by data kind, and the constructor picks the size:
 - **Symbol** adds symbols (+43 KB for all currencies).
 - **Name** adds display names and plural rules (+2.3 MB for all currencies).
 
-The open question is which currencies go into the symbol and name data. The discussion of December 17 ([notes](https://github.com/unicode-org/icu4x/issues/8336#issuecomment-7821174072)) suggests two tiers and a time horizon:
+The [December 17 discussion](https://github.com/unicode-org/icu4x/issues/8336#issuecomment-7821174072) proposed two tiers. Here’s how the formatter could look up a symbol or name for a given locale:
 
-| Tier | What goes in | Use cases (From AI) | Names | Symbols |
-|---|---|---|---|---|
-| **Light** | The locale's current currencies, plus the essential ones | Prices in the user's own market; the main world currencies | 246 KB (11%) | 16 KB |
-| **Heavy** | All other currencies, in use or historic | Converters and wallets; old amounts; ECMA-402, which takes any currency code | 2.06 MB | 32 KB |
+```mermaid
+flowchart TD
+    accTitle: Proposed currency lookup
+    accDescr: Check Light first, then Heavy if included. If neither tier has an entry, show the ISO code.
+    light["Light: current local and essential currencies"]
+    light -->|Found| entry(["Use the entry"])
+    light -->|"Missing, Light only"| iso(["Show the ISO code"])
+    light -.->|"Missing, both tiers"| heavy["Heavy: all other currencies"]
+    heavy -->|Found| entry
+    heavy -->|Missing| iso
+```
 
-Sizes are for 24 essential currencies and a 25-year horizon. The use cases are a first guess, not client data.
+Estimated sizes with 24 essential currencies and a 25-year horizon:
+
+| Tier | Example uses (From AI) | Names | Symbols |
+|---|---|---|---|
+| **Light** | Local prices and exchange rates for major currencies | 246 KB (11%) | 16 KB |
+| **Heavy** (add-on) | Multi-currency wallets, historical amounts and ECMA-402 | +2.06 MB | +32 KB |
 
 - **Current:** legal tender in the locale's region now, or within the horizon. CLDR's `currencyData` has the `from` and `to` dates. `pt-PT` gets EUR, and PTE while it is inside the horizon.
 - **Horizon:** 25 or 30 years by default, with a datagen parameter if clients ask for one. It is cheap: 25 years adds 48 currencies (8 KB of names) to "in use today", and 30 years adds 12 more (1.4 KB).
 - **The 2002 euro changeover:** FRF, DEM, ITL, and the others leave Light in 2027 with 25 years, and in 2032 with 30.
 - **Essential:** CLDR's coverage levels rank 8 currencies first (`USD`, `EUR`, `GBP`, `JPY`, `CNY`, `INR`, `BRL`, `RUB`), then 16 more. With only `USD`, `EUR`, `GBP`, and `JPY`, the Light names shrink to 65 KB (3%).
-- **Outside Light:** with only Light data, the formatter shows the ISO code, as it does today when it finds no data.
 - (From AI) **Fixed cutoff date:** count the horizon from the CLDR release date, not the build date, so that two datagen runs give the same data.
 - (From AI) **Parent locales:** a locale's Light set has to include its parents' Light sets. PKR is Light for `ur` (Pakistan) but not for `ur-IN` (India), so a Light lookup for `ur-IN` falls back to `ur`'s `Rs`, where CLDR has `PKR`. 21 lookups are affected (20 symbols, 1 name).
 
@@ -246,8 +257,20 @@ Layout options (From AI):
 | Digits per currency (CLDR `digits`: JPY 0, USD 2, BHD 3) | Done since 2.3 ([#8169](https://github.com/unicode-org/icu4x/pull/8169)). The formatter always rounds: `12345.67` JPY is `¥12,346` |
 | Cash rounding (CLDR `cashDigits` and `cashRounding`: CHF and CAD to 0.05) | In the data, not used on `main`. In review: [#9003](https://github.com/unicode-org/icu4x/pull/9003) renames the option `usage` to `sign`, and [#9004](https://github.com/unicode-org/icu4x/pull/9004) adds `usage: Cash` ([#8188](https://github.com/unicode-org/icu4x/issues/8188)) |
 | Rounding mode | Half-expand. UTS #35 says half-even, ECMA-402 defaults to half-expand, and `CompactDecimalFormatter` rounds half-even |
-| Compact | The amount is rounded twice: to the currency's digits, then by the compact formatter. ICU4J rounds once, with the compact rule |
 | Caller overrides (ECMA-402 fraction and significant digits, `roundingIncrement`, `roundingMode`) | Not supported. `DecimalFormatter` has no such options either (`DecimalFormatterOptions` has only `grouping_strategy`) |
+
+**Compact formatting:** rounding to cents first loses precision in this [English example](https://github.com/younies/conformance/blob/eeae7e710811a1b9d9f371882d3373740aea153f/docs/currency_fmt_icu4x.md#one-example-per-cause):
+
+```mermaid
+flowchart TD
+    accTitle: Compact rounding for US dollars
+    accDescr: ICU4X rounds to cents before compact rounding. The proposal applies compact rounding directly to the original amount, as ICU4J does.
+    amount(["0.00831765 USD"])
+    amount -->|"ICU4X today"| cents["Round to cents: 0.01"]
+    amount -->|"Proposed (like ICU4J)"| original["Keep the original amount"]
+    cents -->|Compact rounding| current(["$0.01"])
+    original -->|Compact rounding| proposed(["$0.0083"])
+```
 
 > [!IMPORTANT]
 > **Decision needed: rounding.**
