@@ -61,11 +61,12 @@ Each constructor comes in three versions: compiled data, `_unstable`, and `_with
 
 ### 2.2 CLDR conformance
 
-Conformance testing is a prerequisite for graduation.
+Conformance testing is a prerequisite for graduation. It needs two kinds of test data: the generated data and feature-based data.
 
-- **Test data:** 27,138 cases (106 locales, 153 currencies), with expected values from ICU4J 79.1. In CLDR since [cldr#6302](https://github.com/unicode-org/cldr/pull/6302) (`common/testData/currency`). Feature-based files are in draft: [cldr#6258](https://github.com/unicode-org/cldr/pull/6258), [cldr#6259](https://github.com/unicode-org/cldr/pull/6259), [cldr#6261](https://github.com/unicode-org/cldr/pull/6261).
-- **Runner:** draft [conformance#567](https://github.com/unicode-org/conformance/pull/567), with the test type `currency_fmt`, the ICU4X executors, and the report.
-- **Result:** 24,388 cases match (89.9%), in the run of December 10 on ICU4X 2.4.0 and on `main` at `cb3017dc17` (same output for both).
+- **Generated data:** 27,138 cases (106 locales, 153 currencies), with expected values from ICU4J 79.1. In CLDR since [cldr#6302](https://github.com/unicode-org/cldr/pull/6302) (`common/testData/currency`).
+- **Feature-based data:** one small file per TR35 feature, with the cases that exercise it, so a failure points to the feature. We need it because the generated data does not reach every feature: no case has a locale or a currency with its own separators (`fr-CH`, `de-AT`, PTE). In draft: [cldr#6258](https://github.com/unicode-org/cldr/pull/6258), [cldr#6259](https://github.com/unicode-org/cldr/pull/6259), [cldr#6261](https://github.com/unicode-org/cldr/pull/6261) (10 features so far).
+- **Runner:** draft [conformance#567](https://github.com/unicode-org/conformance/pull/567), with the test type `currency_fmt`, the ICU4X executors, and the report. It runs only the generated data so far.
+- **Result (generated data):** 24,388 cases match (89.9%), in the run of December 10 on ICU4X 2.4.0 and on `main` at `cb3017dc17` (same output for both).
 
 | Format | Cases | Match |
 |---|---|---|
