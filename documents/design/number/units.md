@@ -4,6 +4,10 @@
 | :--- | :--- |
 | **Author** | Younies Mahmoud ([@younies](https://github.com/younies)) |
 | **Status** | Draft for ICU4X team review |
+| **Approvals** | Shane Carr ([@sffc](https://github.com/sffc)): pending |
+| | Manish Goregaokar ([@Manishearth](https://github.com/Manishearth)): pending |
+| | Mark Davis ([@macchiati](https://github.com/macchiati)): pending |
+| | Robert Bastian ([@robertbastian](https://github.com/robertbastian)): pending |
 | **Issue** | [#8678](https://github.com/unicode-org/icu4x/issues/8678) |
 | **Epic** | [#8157](https://github.com/unicode-org/icu4x/issues/8157) (Units Formatter Graduation) |
 | **Related** | [#6745](https://github.com/unicode-org/icu4x/issues/6745), [#8125](https://github.com/unicode-org/icu4x/issues/8125), [#8269](https://github.com/unicode-org/icu4x/issues/8269), [#2197](https://github.com/unicode-org/icu4x/issues/2197) |
@@ -72,6 +76,312 @@ ICU calls a pre-built unit a built-in unit, and has three levels: single, compou
     - Grouping (`useGrouping`).
     - Numbering system (`numberingSystem`).
     - Output: a string, formatted parts, and ranges.
+
+# Design
+
+This part is the design, in three sections: the API type structure, the data layout, and the tooling that generates the code and the data. Each section covers pre-built units, smart units, and composed units, and says what is still open. The second part, **Discussions**, has the problem, the options, and the committee's notes behind each point.
+
+## API Type Structure
+
+Every formatter has the same shape:
+
+- **Category:** a type, such as `Length` or `Mass`. It names the data markers of the category, so the type selects the data.
+- **Input:** a unit type with the category as a type parameter (`C`).
+- **Constructors:** one for each width, so an app links only the width it uses.
+
+```rust
+/// A category of units. Generated for each category.
+pub trait MeasureUnitCategory {
+    /// One names marker for each width and tier, such as:
+    type DataMarkerShortTiny: DataMarker<DataStruct = UnitsDisplayNames<'static>>;
+    // ... nine in total on `main`.
+}
+
+pub struct Length;
+impl MeasureUnitCategory for Length {
+    type DataMarkerShortTiny = UnitsNamesLengthShortTinyV1;
+    // ...
+}
+```
+
+### Pre-built units
+
+- **Input:** `PrebuiltUnit<C>`, the fixed unit ID with its category as a type. Every unit has a constant on its category.
+- **Formatter:** `CategorizedFormatter<C>`, with one constructor for each width and tier.
+
+```rust
+pub struct PrebuiltUnit<C: MeasureUnitCategory>(pub(crate) u16, pub(crate) PhantomData<C>);
+
+impl Length {
+    pub const METER: PrebuiltUnit<Self> = PrebuiltUnit::new(85);
+}
+
+impl Mass {
+    pub const TONNE: PrebuiltUnit<Self> = PrebuiltUnit::new(146);
+    #[deprecated(note = "CLDR replaced metric-ton with tonne")]
+    pub const METRIC_TON: PrebuiltUnit<Self> = Self::TONNE;
+}
+
+impl<C: MeasureUnitCategory> CategorizedFormatter<C> {
+    /// Also try_new_{long,short,narrow}_{tiny,light,heavy}.
+    pub fn try_new_short_tiny(
+        prefs: CategorizedUnitsFormatterPreferences,
+        unit: PrebuiltUnit<C>,
+    ) -> Result<Self, DataError>;
+
+    pub fn format_fixed_decimal(&self, value: &Decimal) -> FormattedUnit<'_>;
+}
+```
+
+- A constructor of a tier finds the units of the tiers before it: `try_new_short_light` finds the tiny and the light units.
+- On `main`, the input is still a `CategorizedMeasureUnit<C>`, from a function such as `Length::meter()`.
+- **Open:** the name of the formatter (Problem 3), and the fields of `PrebuiltUnit<C>`.
+
+### Smart units
+
+- **Input:** the usage, such as `person-height`, and a value with its unit. The formatter picks the output unit.
+- **Output unit:** a pre-built unit, or a cascading unit such as `foot-and-inch`.
+- **Formatter:** `SmartUnitsFormatter<C>`, with one constructor for each width. The usage is an argument, so a new CLDR usage needs no new constructor.
+
+```rust
+/// A cascading unit, such as `foot-and-inch`: pre-built units of one category,
+/// from the biggest to the smallest. The list is private.
+pub struct CascadingUnit<C: MeasureUnitCategory>(PrebuiltCascadingUnitsVec<C>);
+
+enum PrebuiltCascadingUnitsVec<C: MeasureUnitCategory> {
+    Two([PrebuiltUnit<C>; 2]),
+    Three([PrebuiltUnit<C>; 3]),
+    Multi(Vec<PrebuiltUnit<C>>),
+}
+
+impl Length {
+    pub const FOOT_AND_INCH: CascadingUnit<Self> =
+        CascadingUnit(PrebuiltCascadingUnitsVec::Two([Self::FOOT, Self::INCH]));
+}
+
+impl<C: MeasureUnitCategory> SmartUnitsFormatter<C> {
+    /// Also try_new_long and try_new_narrow.
+    pub fn try_new_short(prefs: SmartUnitsFormatterPreferences, usage: &str) -> Result<Self, DataError>;
+}
+```
+
+- A cascading unit has no ID, because CLDR has no entry for a mixed unit.
+- **Open:**
+    - The format call, which takes the value and its `PrebuiltUnit<C>`.
+    - Whether a cascading unit with one part (`One`) is needed.
+    - How a cascading unit is formatted. It should be the unit formatting with the list formatting.
+
+### Composed units
+
+- **Input:** `CoreUnit<C>`, which can be any unit of the category, pre-built or composed. It has one variant for each way that a unit is built on pre-built units. The parser picks the variant.
+- **Formatter:** `CoreUnitFormatter<C>` (a working name), with one constructor for each width.
+
+```rust
+pub enum CoreUnit<C: MeasureUnitCategory> {
+    Prebuilt(PrebuiltUnit<C>),
+    SemiPrebuilt(SemiPrebuiltUnit),
+    PerPrebuilt(PerPrebuiltUnit),
+    PrebuiltPerComposed(PrebuiltPerComposedUnit),
+    FullyComposed(FullyComposedUnit),
+}
+
+impl<C: MeasureUnitCategory> CoreUnit<C> {
+    pub fn try_from_str(unit_id: &str) -> Result<Self, InvalidUnitError>;
+}
+
+impl<C: MeasureUnitCategory> CoreUnitFormatter<C> {
+    /// Also try_new_long and try_new_narrow.
+    pub fn try_new_short(prefs: CoreUnitFormatterPreferences, unit: CoreUnit<C>) -> Result<Self, DataError>;
+}
+```
+
+| Variant | What is pre-built | Example | What it stores |
+| :--- | :--- | :--- | :--- |
+| `Prebuilt` | The whole unit | `kilometer-per-hour` | The unit ID |
+| `SemiPrebuilt` | Both sides of `-per-` | `square-foot-per-hour` | Two unit IDs |
+| `PerPrebuilt` | Only the denominator | `kilogram-meter-per-second` | Single units, and a unit ID |
+| `PrebuiltPerComposed` | Only the numerator | `gallon-per-100-mile` | A unit ID, single units, and the constant |
+| `FullyComposed` | Neither side | `kilogram-meter-per-square-second` | Single units, and the constant |
+
+- **Open:** the whole API. The committee has no decision on it yet.
+
+## Data Layout
+
+For each marker: its name, whether it has a locale, its attributes (the auxiliary key), and the fields of its data struct.
+
+### Pre-built units
+
+| | Names of a pre-built unit |
+| :--- | :--- |
+| **Marker** | `UnitsNames{Category}{Width}{Tier}V1`, such as `UnitsNamesLengthShortTinyV1` |
+| **Locale** | Yes |
+| **Attributes** | The unit ID in hexadecimal: `55` for `meter` (ID 85) |
+| **Data struct** | `UnitsDisplayNames<'data>` |
+
+```rust
+/// One pattern for each plural form, packed.
+/// In English, the short patterns of `day` are `{0} day` and `{0} days`.
+pub type UnitsDisplayNames<'data> = PluralElementsPackedCow<'data, SinglePlaceholderPattern>;
+```
+
+- **Nine markers for each category:** one for each width and tier. An app ships only the categories, the widths, and the tiers that it uses.
+- **Widths:** as in CLDR, the long and the narrow markers have a name only where it differs from the short name. So a long or a narrow formatter also reads the short markers.
+- **Tiers:** they come from CLDR's unit preferences.
+    - Tiny: the essential units, such as `meter`, and the units that the region of the locale uses.
+    - Light: the units that other regions use.
+    - Heavy: the units that no region's preferences use.
+- **On `main`:** the markers are the same, and the attribute is still the CLDR ID, such as `meter`.
+
+The nine markers of `length`. The numbers are the order in which `try_new_long_light` reads them. It stops at the first marker that has the unit.
+
+| | Tiny | Light | Heavy |
+| :--- | :--- | :--- | :--- |
+| **Long** | `UnitsNamesLengthLongTinyV1` (1) | `UnitsNamesLengthLongLightV1` (2) | `UnitsNamesLengthLongHeavyV1` |
+| **Short** | `UnitsNamesLengthShortTinyV1` (3) | `UnitsNamesLengthShortLightV1` (4) | `UnitsNamesLengthShortHeavyV1` |
+| **Narrow** | `UnitsNamesLengthNarrowTinyV1` | `UnitsNamesLengthNarrowLightV1` | `UnitsNamesLengthNarrowHeavyV1` |
+
+The size of the baked names of today's five categories, with all the tiers (measured in [#8787](https://github.com/unicode-org/icu4x/pull/8787)):
+
+| The app formats | It links | Size |
+| :--- | :--- | ---: |
+| Short | The short markers | 304 KB |
+| Narrow | The narrow and the short markers | 454 KB |
+| Long | The long and the short markers | 940 KB |
+| All three widths | All the markers | 1,090 KB |
+
+With one marker for all the widths, every app linked 1,169 KB.
+
+- **Open:** whether the names of a category are split into simple and non-simple units (Problem 5).
+
+### Smart units
+
+A smart units formatter reads three kinds of markers:
+
+```mermaid
+flowchart LR
+    IN["Input<br/>1.7 meter, en-US, person-height"] --> PREFS["Unit preferences marker<br/>person-height/US gives foot-and-inch"]
+    PREFS --> CONV["Conversion marker<br/>1.7 m is 5 ft and 6.929 in"]
+    CONV --> NAMES["Names markers<br/>foot and inch"]
+    NAMES --> OUT["Output<br/>5 ft 7 in"]
+
+    classDef neutral fill:#f1f3f4,stroke:#5f6368,color:#202124
+    classDef marker fill:#e8f0fe,stroke:#1967d2,color:#0d2b5c
+
+    class IN,OUT neutral
+    class PREFS,CONV,NAMES marker
+```
+
+| | Unit preferences | Conversion data |
+| :--- | :--- | :--- |
+| **Marker** | `UnitsPreferences{Category}V1`, such as `UnitsPreferencesLengthV1` | `{Category}UnitsInfo{Tier}V1`, such as `LengthUnitsInfoTinyV1` |
+| **Locale** | No | No |
+| **Attributes** | The usage and the region: `person-height/US` | Open |
+| **Data struct** | `UnitPreferences<'data>` | Open, from today's `ConversionInfo` |
+
+```rust
+/// The choices of one usage in one region, in CLDR's order.
+pub struct UnitPreferences<'data> {
+    pub pref_units: VarZeroVec<'data, UnitPreferenceChoiceULE>,
+}
+
+pub struct UnitPreferenceChoice<'data> {
+    /// Biggest first: one ID for `inch`, two for `foot-and-inch`.
+    pub unit_ids: ZeroVec<'data, u16>,
+    /// Use this unit when the amount in it is at least this value.
+    pub geq: Option<Geq>,
+    /// CLDR's `skeleton`.
+    pub precision: Option<Precision>,
+}
+
+/// CLDR's `geq`, stored exactly: value = mantissa / 10^scale.
+pub struct Geq {
+    pub mantissa: u16,
+    pub scale: u8,
+}
+```
+
+- **Unit preferences:**
+    - One marker for each category, with every usage of the category. For length, CLDR 49 has 9 usages and 47 lists, and 15 of the lists are distinct.
+    - Fallback: the formatter does it, as CLDR defines it. A missing usage is cut at its last `-` until one exists, ending at `default`. A missing region uses `001`.
+- **Conversion data:**
+    - Two markers for each category: `Tiny` has the units of the unit preferences and the essential units, and `Heavy` has the rest.
+    - For each unit: the conversion factor (with the offset, if any), the base unit ID, and the reciprocal unit ID. So a conversion between two pre-built units needs no parsing.
+    - On `main`, all of it is in one marker with no attributes, `UnitsInfoV1`. Its `ConversionInfo` has the unit ID, the base units, the factor, the offset, and whether the factor is exact. The factor and the offset are each a numerator, a denominator, and a sign.
+- **Names:** the tiny and the light names markers of pre-built units. Together they have every unit of the unit preferences, so smart units don't need heavy.
+- **Open:**
+    - How ICU4X represents the precision.
+    - A marker for each category and usage (Option 2). We start with one marker for each category, and then we measure Option 2.
+    - The attributes and the fields of the conversion data, and unit IDs grouped by quantity, so it needs no base unit ID.
+
+### Composed units
+
+A composed unit, such as `square-foot-per-hour`, has no entry of its own in CLDR. The formatter builds its name from the names of the pre-built parts (the markers above) and from these markers:
+
+| | Per-unit patterns | Combining patterns |
+| :--- | :--- | :--- |
+| **Marker** | `UnitsPerUnit{Width}V1`, such as `UnitsPerUnitShortV1` (proposed) | `UnitsEssentialsV1` (on `main`) |
+| **Locale** | Yes | Yes |
+| **Attributes** | The unit ID | The width: `long`, `short`, or `narrow` |
+| **Data struct** | One pattern, such as `{0}/h` for `hour` | `UnitsEssentials<'data>` |
+
+```rust
+/// The patterns that combine the parts of a composed unit.
+pub struct UnitsEssentials<'data> {
+    /// The prefix patterns (`kilo{0}`, `kibi{0}`) and the power patterns
+    /// (`square {0}` for each plural form), keyed by `PatternKey`.
+    pub prefixes: ZeroMap<'data, PatternKey, str>,
+    /// `{0} per {1}`.
+    pub per: Cow<'data, str>,
+    /// `{0}-{1}`.
+    pub times: Cow<'data, str>,
+}
+```
+
+- **Per-unit patterns:** three markers in total, not split by category. In CLDR 49, only 28 units in 5 categories have a per-unit pattern.
+- **Grammatical derivation rules:** the plural form, the gender, and the case of each part. Not designed yet.
+- **Open:**
+    - The categories that a formatter needs. The parts of a composed unit can be in other categories than the unit. A speed such as `foot-per-minute` needs the name of `foot`, which is a length, and the name of `minute`, which is a duration. So a formatter of speed needs the length and the duration markers next to the speed markers. We need a rule that gives these categories for each category.
+    - The per-unit markers above, and the split of the names into simple and non-simple units (both in Problem 5).
+    - The data of the grammatical derivation rules.
+
+## Tooling: Generation of Code and Data
+
+### Code generation
+
+Today the category types, their units, and their data markers are written by hand. In the design, one tracker file lists the units, and one generator writes the code from it.
+
+- **Tracker:** one file (TOML for now) with an entry for each unit. For now, an entry has:
+    - the CLDR unit ID, such as `meter`,
+    - the category, such as `length`,
+    - the fixed unit ID,
+    - the status: active, deprecated, alias, or removed,
+    - the unit that replaced it, or the unit that it is an alias of.
+- **What can change:** the fields and the format of the tracker. In the review of [#8858](https://github.com/unicode-org/icu4x/pull/8858), the tracker should keep only what CLDR does not have, such as the unit IDs.
+- **Generator:** for each category, it writes the category type (`Length`) with its `MeasureUnitCategory` impl, the unit constants (`Length::METER`), and the data markers (`UnitsNamesLengthShortTinyV1`).
+- **Unit IDs:** an ID is a `u16`, and it never changes. A new unit gets a new ID. A deprecated unit keeps its ID, and no other unit gets it. ICU4X assigns the IDs until CLDR has its own.
+- **Removed units:** a unit that was deprecated before the first ICU4X release of units stays in the tracker, and it gets no constant.
+- **CLDR renames:** the tracker keeps the ICU4X name of a category apart from its CLDR name. So a CLDR rename changes only where datagen looks, and no ICU4X type or marker is renamed.
+
+### Data generation
+
+Datagen reads the CLDR JSON and writes each marker above.
+
+- **Names:** from each locale's `units.json`.
+    - The tier of a unit comes from the unit preferences and the list of essential units.
+    - A long or a narrow name that is the same as the short name, in the locale or its parents, is not written.
+    - An alias, such as `year-person` for `year`, has its own ID. Where CLDR has no entry for the alias, datagen writes the entry of its target, so baked data stores it once.
+- **Unit preferences:** from `unitPreferenceData.json`. Datagen writes only the usage and region pairs that CLDR lists.
+- **Conversion data:** from the supplemental `units.json`. On `main`, datagen writes it all into `UnitsInfoV1`.
+- **Open:** the CLDR JSON in the ICU4X test data has no `skeleton`, so datagen cannot get the precision of the unit preferences yet.
+
+### Approved by the committee
+
+- Code generation from a config file (Problem 1).
+- Under Problem 6: the fixed unit IDs, the unit constants, the hexadecimal keys, the tracker with its generator, and the aliases.
+
+# Discussions
+
+The sections below are the discussions behind the design above. Each one has the problem, the options, and the committee's notes and decision.
 
 ## Pre-built Units (example: `meter` and `kilogram`)
 
