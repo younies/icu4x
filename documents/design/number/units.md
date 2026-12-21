@@ -4,6 +4,10 @@
 | :--- | :--- |
 | **Author** | Younies Mahmoud ([@younies](https://github.com/younies)) |
 | **Status** | Draft for ICU4X team review |
+| **Approvals** | Shane Carr ([@sffc](https://github.com/sffc)): pending |
+| | Manish Goregaokar ([@Manishearth](https://github.com/Manishearth)): pending |
+| | Mark: pending |
+| | Robert Bastian ([@robertbastian](https://github.com/robertbastian)): pending |
 | **Issue** | [#8678](https://github.com/unicode-org/icu4x/issues/8678) |
 | **Epic** | [#8157](https://github.com/unicode-org/icu4x/issues/8157) (Units Formatter Graduation) |
 | **Related** | [#6745](https://github.com/unicode-org/icu4x/issues/6745), [#8125](https://github.com/unicode-org/icu4x/issues/8125), [#8269](https://github.com/unicode-org/icu4x/issues/8269), [#2197](https://github.com/unicode-org/icu4x/issues/2197) |
