@@ -272,6 +272,10 @@ Today the category types, their units, and their data markers are written by han
 - **CLDR renames:** the tracker keeps the ICU4X name of a category apart from its CLDR name. So a CLDR rename changes only where datagen looks, and no ICU4X type or marker is renamed.
 - **Approved by the committee:** code generation from a config file (Problem 1). Under Problem 6: the fixed unit IDs, the unit constants, the hexadecimal keys, the tracker with its generator, and the aliases.
 
+# Discussions
+
+The sections below are the discussions behind the design above. Each one has the problem, the options, and the committee's notes and decision.
+
 ## Pre-built Units (example: `meter` and `kilogram`)
 
 ### What we need to format a pre-built unit
