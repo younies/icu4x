@@ -119,7 +119,7 @@ With one marker for all the widths, every app linked 1,169 KB.
 
 ### Markers for smart units
 
-A smart units formatter picks the output unit from the usage and the region, converts the value to that unit, and formats it. So it reads three kinds of markers:
+A smart units formatter picks the output unit from the usage, the region, and the value. Then it converts the value to that unit, and formats it. So it reads three kinds of markers:
 
 ```mermaid
 flowchart LR
@@ -139,7 +139,7 @@ flowchart LR
     - Key: the usage and the region, such as `person-height/US`.
     - Payload: CLDR's ordered list of choices for that usage and region. Each choice has its unit IDs, an optional threshold (`geq`), and an optional precision.
     - Fallback: the formatter does it, as CLDR defines it. A missing usage is cut at its last `-` until one exists, ending at `default`. A missing region uses `001`.
-    - Size: the marker has every usage of its category. In CLDR 49, the length marker has 9 usages and 47 lists, and 15 of the lists are distinct.
+    - Size: the marker has every usage of its category. For length, CLDR 49 has 9 usages and 47 lists, and 15 of the lists are distinct.
 - **Conversion data:** two markers for each category, such as `LengthUnitsInfoTinyV1` and `LengthUnitsInfoHeavyV1`. The first has the units of the unit preferences and the essential units, and the second has the rest. For each unit, they have the conversion factor (with the offset, if any), the base unit ID, and the reciprocal unit ID. So a conversion between two pre-built units needs no parsing.
 - **Names:** the tiny and the light names markers of pre-built units. Together they have every unit of the unit preferences, so smart units don't need heavy.
 - **Cascading units**, such as `foot-and-inch`, have no data of their own, because CLDR has no entry for a mixed unit.
@@ -208,7 +208,10 @@ impl Length {
 }
 
 // The formatter.
-let formatter = CategorizedFormatter::<Length>::try_new_short_tiny(locale!("en").into(), Length::METER)?;
+let formatter = CategorizedFormatter::<Length>::try_new_short_tiny(
+    locale!("en").into(),
+    Length::METER,
+)?;
 formatter.format_fixed_decimal(&value); // "2 m" for the value 2
 ```
 
