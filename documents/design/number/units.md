@@ -38,7 +38,6 @@
 
 | Term | Meaning | Examples | In CLDR |
 | :--- | :--- | :--- | :--- |
-| Pre-built unit | A simple or compound unit that has its own names in CLDR | `meter`, `kilogram`, `mile-per-hour` | A unit with an "explicit translation" |
 | Smart unit formatting | Formatting that picks the unit from the unit preferences, and converts the value | 1.88 `meter` as `person-height` in `en-US`: 6 feet, 2 inches | No term; it uses the unit preferences |
 | Unit category | The group of a unit: the first part of a long unit ID (`length-meter`) | `length`, `mass`, `electric` | "Unit type" (`unitType`) |
 | Cascading unit | The type that holds a mixed unit | `Length::FOOT_AND_INCH` | "Mixed unit" |
@@ -46,25 +45,24 @@
 | Fixed unit ID | A number for a unit, which never changes | 85 for `meter` | No term; a CLDR unit ID is text |
 
 - "Unit category" is ICU4X's name (`MeasureUnitCategory`). This doc adds the other terms. "Smart" follows TC39's [Smart Unit Preferences](https://github.com/tc39/proposal-smart-unit-preferences) proposal.
-- A pre-built unit can be simple or compound. Every simple unit is pre-built, because CLDR 49 has an entry for every simple unit.
-- A compound unit that is not pre-built, such as `square-foot-per-hour`, gets a "generated translation" in CLDR: its name is built from the names of its parts.
+- "Pre-built unit" and "composed unit" are not CLDR's terms either. They are in **Definitions** below.
 - A unit category is often broader than a quantity: `electric` has `voltage` and `electric-current`. In CLDR's unit preferences, the `category` attribute is a quantity, not a unit category.
-- ICU says "built-in unit" for a pre-built unit. In ICU, `kilogram` is a "single unit", and a "compound unit" has several units, such as `meter-per-second`.
+- In ICU, `kilogram` is a "single unit", and a "compound unit" has several units, such as `meter-per-second`.
 
 </details>
 
 <details>
-<summary>Examples: simple or compound, pre-built or not</summary>
+<summary>Examples: simple, compound, or mixed; pre-built or composed</summary>
 
-| Unit | Simple, compound, or mixed | Pre-built | Why |
+| Unit | Simple, compound, or mixed | Pre-built or composed | Why |
 | :--- | :--- | :--- | :--- |
-| `meter` | Simple | Yes | One unit, no prefix, no power. |
-| `pound` | Simple | Yes | One unit, no prefix, no power. |
-| `kilogram` | Compound | Yes | The prefix `kilo-` on `gram`. |
-| `square-meter` | Compound | Yes | A power. |
-| `mile-per-hour` | Compound | Yes | A product with `-per-`. |
-| `square-foot-per-hour` | Compound | No | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
-| `foot-and-inch` | Mixed | No | No CLDR entry; `foot` and `inch` are formatted, then joined as a list. |
+| `meter` | Simple | Pre-built | One unit, no prefix, no power. |
+| `pound` | Simple | Pre-built | One unit, no prefix, no power. |
+| `kilogram` | Compound | Pre-built | The prefix `kilo-` on `gram`. |
+| `square-meter` | Compound | Pre-built | A power. |
+| `mile-per-hour` | Compound | Pre-built | A product with `-per-`. |
+| `square-foot-per-hour` | Compound | Composed | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
+| `foot-and-inch` | Mixed | Neither | No CLDR entry; `foot` and `inch` are formatted, then joined as a list. |
 
 </details>
 
@@ -84,6 +82,21 @@ UTS #35 names unit identifiers by their structure ([Unit Identifiers](https://ww
 
 </details>
 
+## Definitions
+
+This doc splits units by one question: does CLDR have an entry for the unit?
+
+| Term | Meaning | Examples | In CLDR |
+| :--- | :--- | :--- | :--- |
+| **Pre-built unit** | A unit that has its own entry in CLDR's locale data | `meter`, `kilogram`, `mile-per-hour` | A unit with an "explicit translation" |
+| **Composed unit** | A compound unit with no entry; built from its parts' entries | `square-foot-per-hour` | A unit with a "generated translation" |
+
+- Every simple unit is pre-built. A pre-built unit can also be compound, such as `kilogram` and `mile-per-hour`.
+- A mixed unit is neither. It has no entry, and it is formatted from its parts and a list pattern.
+- Pre-built does not depend on the locale. CLDR's root locale has an entry for each of the 238 pre-built units, so every locale has one: its own, or the one it inherits. `mile-per-hour` is "5 miles par heure" in `fr`. In `yo`, which has no text of its own, it is root's "5 mi/h".
+- What depends on the locale is the unit that people use. The unit preferences give it: for speed, the US and the UK use `mile-per-hour`, and other regions use `kilometer-per-hour`. This is smart unit formatting (Scope, part 2).
+- ICU says "built-in unit" for a pre-built unit.
+
 ## Scope
 
 The design covers three things.
@@ -95,7 +108,7 @@ The caller gives a value and its unit. The unit is one of three kinds:
 | Kind of unit | Input | Output (English, long) |
 | :--- | :--- | :--- |
 | **Pre-built unit:** CLDR has its name | 5 `meter` | 5 meters |
-| **Compound unit** that is not pre-built: its name is built from its parts | 5 `square-foot-per-hour` | 5 square feet per hour |
+| **Composed unit:** its name is built from its parts | 5 `square-foot-per-hour` | 5 square feet per hour |
 | **Mixed unit:** several units in a sequence | 5.5 feet as `foot-and-inch` | 5 feet, 6 inches |
 
 ### 2. Smart unit formatting
