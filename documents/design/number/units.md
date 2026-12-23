@@ -93,7 +93,10 @@ This doc splits units by one question: does CLDR have an entry for the unit?
 
 - Every simple unit is pre-built. A pre-built unit can also be compound, such as `kilogram` and `mile-per-hour`.
 - A mixed unit is neither. It has no entry, and it is formatted from its parts and a list pattern.
-- Pre-built does not depend on the locale. CLDR's root locale has an entry for each of the 238 pre-built units, so every locale has one: its own, or the one it inherits. `mile-per-hour` is "5 miles par heure" in `fr`. In `yo`, which has no text of its own, it is root's "5 mi/h".
+- **Pre-built does not depend on the locale.** CLDR's root locale has an entry for each of the 238 pre-built units, so every locale has one: its own, or the one it inherits from its parent locales and root. `mile-per-hour` is "5 miles par heure" in `fr`. In `yo`, which has no text of its own, it is root's "5 mi/h".
+- **A pre-built unit is never composed.** UTS #35 ([Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#Compound_Units)) uses the unit's own pattern, found by normal inheritance: "Where such patterns exist, they should be used in preference". It composes a name only "If there is no precomputed form", and "If a unit is not supported by root, then the localization is not supported by CLDR and will fail." ICU does the same.
+- **A composed unit in a locale with little data** can mix the locale's text with root's text. UTS #35 calls this a "ransom-note" effect, and says "it may be preferable to abort the process at that point, and then localize the unitId for the root locale."
+- **Open:** UTS #35 does not say which one wins when a locale has no text for a pre-built unit but has its own text for the parts. For example, a locale could translate `mile`, `hour`, and "per", but not `mile-per-hour`. Inheriting gives root's "mi/h". Composing gives the locale's own words.
 - What depends on the locale is the unit that people use. The unit preferences give it: for speed, the US and the UK use `mile-per-hour`, and other regions use `kilometer-per-hour`. This is smart unit formatting (Scope, part 2).
 - ICU says "built-in unit" for a pre-built unit.
 
