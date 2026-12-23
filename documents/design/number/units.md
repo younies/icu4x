@@ -15,37 +15,61 @@
 
 ## Terminology
 
-| Term in this doc | Meaning | Examples | Name in UTS #35 |
-| :--- | :--- | :--- | :--- |
-| Pre-built unit | A unit that has its own CLDR entry to format it | `meter`, `kilogram` | A unit with an "explicit translation"; a "precomposed" unit |
-| Composed unit | A unit with no CLDR entry; formatted from other units' data and combining rules | `square-foot-per-hour` | A unit with a "generated translation" |
-| Simple unit | One unit without a prefix or a power | `pound`, `gram`; not `kilogram` | "Simple unit" |
-| Non-simple unit | A unit with a prefix or a power, or made of several units | `kilogram`, `square-meter`, `mile-per-hour` | "Complex unit", or "compound unit" |
-| Unit category | CLDR's group for a unit; the first part of a long unit ID such as `length-meter` | `length`, `speed`, `mass` | "unitType", or "grouping" |
-| Unit quantity | What a unit measures, from its base unit; often narrower than the category, and not every unit has one: `generic` and some composed units don't | `voltage` and `electric-current`; both are in the `electric` category | "Quantity" |
+<details>
+<summary>CLDR's terms that this doc uses</summary>
 
->**NOTE:** 
->A pre-built unit can be simple or non-simple. A composed unit could not be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
+| Term | Meaning | Examples |
+| :--- | :--- | :--- |
+| Simple unit | One unit with no prefix and no power | `meter`, `pound` |
+| Compound unit (CLDR also says "complex unit") | Not simple: it has a prefix, a power, a product, or `-per-` | `kilogram`, `square-meter`, `mile-per-hour` |
+| Mixed unit (CLDR also says "unit sequence") | Units with the same base unit, listed in a sequence, the biggest first | `foot-and-inch` |
+| Width | How long the name is: long, short, or narrow | 5 meters, 5 m, 5m |
+| Quantity | What a unit measures, from its base unit | `length`, `voltage` |
+| Unit preferences | The units that a region uses for a usage | `person-height` in the US: `foot-and-inch`, or `inch` under 3 feet |
+| Usage | What is measured; it selects the unit preferences | `person-height`, `road` |
+
+- Not every unit has a quantity: `generic` has none, and neither do some compound units, such as `bit-per-second`.
+- Sources in UTS #35: [Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers), [Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#Compound_Units), [Mixed Units](https://www.unicode.org/reports/tr35/tr35-info.html#Mixed_Units), [Quantities and Base Units](https://www.unicode.org/reports/tr35/tr35-info.html#Quantities_and_Base_Units), and [Unit Preferences](https://www.unicode.org/reports/tr35/tr35-info.html#Unit_Preferences).
+
+</details>
 
 <details>
-<summary>Examples of pre-built and composed units</summary>
+<summary>Terms that are not CLDR's, with CLDR's words for them</summary>
 
-| Unit | Pre-built or composed | Simple or non-simple | Why |
+| Term | Meaning | Examples | In CLDR |
 | :--- | :--- | :--- | :--- |
-| `meter` | Pre-built | Simple | One unit, no prefix, no power. |
-| `pound` | Pre-built | Simple | One unit, no prefix, no power. |
-| `kilogram` | Pre-built | Non-simple | The prefix `kilo-` on `gram`. |
-| `square-meter` | Pre-built | Non-simple | A power. |
-| `mile-per-hour` | Pre-built | Non-simple | A product with `-per-`. |
-| `square-foot-per-hour` | Composed | Non-simple | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
+| Smart unit formatting | Formatting that picks the unit from the unit preferences, and converts the value | 1.88 `meter` as `person-height` in `en-US`: 6 feet, 2 inches | No term; it uses the unit preferences |
+| Unit category | The group of a unit: the first part of a long unit ID (`length-meter`) | `length`, `mass`, `electric` | "Unit type" (`unitType`) |
+| Cascading unit | The type that holds a mixed unit | `Length::FOOT_AND_INCH` | "Mixed unit" |
+| Tier | A group of units, by how much the unit preferences use them | tiny, light, heavy | No term |
+| Fixed unit ID | A number for a unit, which never changes | 85 for `meter` | No term; a CLDR unit ID is text |
+
+- "Unit category" is ICU4X's name (`MeasureUnitCategory`). This doc adds the other terms. "Smart" follows TC39's [Smart Unit Preferences](https://github.com/tc39/proposal-smart-unit-preferences) proposal.
+- "Pre-built unit" and "composed unit" are not CLDR's terms either. They are in **Definitions** below.
+- A unit category is often broader than a quantity: `electric` has `voltage` and `electric-current`. In CLDR's unit preferences, the `category` attribute is a quantity, not a unit category.
+- In ICU, `kilogram` is a "single unit", and a "compound unit" has several units, such as `meter-per-second`.
+
+</details>
+
+<details>
+<summary>Examples: simple, compound, or mixed; pre-built or composed</summary>
+
+| Unit | Simple, compound, or mixed | Pre-built or composed | Why |
+| :--- | :--- | :--- | :--- |
+| `meter` | Simple | Pre-built | One unit, no prefix, no power. |
+| `pound` | Simple | Pre-built | One unit, no prefix, no power. |
+| `kilogram` | Compound | Pre-built | The prefix `kilo-` on `gram`. |
+| `square-meter` | Compound | Pre-built | A power. |
+| `mile-per-hour` | Compound | Pre-built | A product with `-per-`. |
+| `square-foot-per-hour` | Compound | Composed | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
+| `foot-and-inch` | Mixed | Neither | No CLDR entry; `foot` and `inch` are formatted, then joined as a list. |
+
 </details>
 
 <details>
 <summary>UTS #35 unit identifiers</summary>
 
-UTS #35 names unit identifiers by their structure
-([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each
-level includes the levels above it. The tracker's `complexity` field uses the first five names.
+UTS #35 names unit identifiers by their structure ([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each level includes the levels above it. The tracker's `complexity` field uses the first five names.
 
 | Name in UTS #35 | What it adds | Examples |
 | :--- | :--- | :--- |
@@ -58,24 +82,57 @@ level includes the levels above it. The tracker's `complexity` field uses the fi
 
 </details>
 
-ICU calls a pre-built unit a built-in unit, and has three levels: single, compound, and mixed.
+## Definitions
 
-## Requirements
+This doc splits units by one question: does CLDR have an entry for the unit?
 
-1. We need to support and format:
-    - pre-built units,
-    - composed units, which also use the per-unit data entry (`perUnitPattern`),
-    - mixed units,
-    - units that are converted for the locale (locale-aware unit conversion).
+| Term | Meaning | Examples | In CLDR |
+| :--- | :--- | :--- | :--- |
+| **Pre-built unit** | A unit that has its own entry in CLDR's locale data | `meter`, `kilogram`, `mile-per-hour` | A unit with an "explicit translation" |
+| **Composed unit** | A compound unit with no entry; built from its parts' entries | `square-foot-per-hour` | A unit with a "generated translation" |
 
-2. We need to support every option that ECMAScript has for formatting a unit:
-    - Width (`unitDisplay` in ECMAScript; CLDR calls it the length): long, short, or narrow.
-    - Rounding and digits: integer, fraction, and significant digits, `roundingMode`, `roundingIncrement`, `roundingPriority`, and `trailingZeroDisplay`.
-    - Notation (`notation`): standard, scientific, engineering, or compact.
-    - Sign display (`signDisplay`).
-    - Grouping (`useGrouping`).
-    - Numbering system (`numberingSystem`).
-    - Output: a string, formatted parts, and ranges.
+- Every simple unit is pre-built. A pre-built unit can also be compound, such as `kilogram` and `mile-per-hour`.
+- A mixed unit is neither. It has no entry, and it is formatted from its parts and a list pattern.
+- **Pre-built does not depend on the locale.** CLDR's root locale has an entry for each of the 238 pre-built units. So every locale has one: its own, or the one it inherits from its parent locales and root ([Locale Inheritance](https://www.unicode.org/reports/tr35/tr35.html#Locale_Inheritance)). `mile-per-hour` is "5 miles par heure" in `fr`. In `yo`, which has no text of its own, it is root's "5 mi/h".
+- **A pre-built unit is never composed.** UTS #35 ([Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#Compound_Units)) uses the unit's own pattern, found by normal inheritance: "Where such patterns exist, they should be used in preference". It composes a name only "If there is no precomputed form". And "If a unit is not supported by root, then the localization is not supported by CLDR and will fail." ICU does the same.
+- **A composed unit in a locale with little data** can mix the locale's text with root's text. UTS #35 calls this a "ransom-note" effect, and says "it may be preferable to abort the process at that point, and then localize the unitId for the root locale."
+- **Open:** UTS #35 does not say which one wins when a locale has no text for a pre-built unit but has its own text for the parts. For example, a locale could translate `mile`, `hour`, and "per", but not `mile-per-hour`. Inheriting gives root's "mi/h". Composing gives the locale's own words.
+- What depends on the locale is the unit that people use. The unit preferences give it: for speed, the US and the UK use `mile-per-hour`, and other regions use `kilometer-per-hour`. This is smart unit formatting (Scope, part 2).
+- ICU says "built-in unit" for a pre-built unit.
+
+## Scope
+
+The design covers three things.
+
+### 1. Formatting a unit
+
+The caller gives a value and its unit. The unit is one of three kinds:
+
+| Kind of unit | Input | Output (English, long) |
+| :--- | :--- | :--- |
+| **Pre-built unit:** CLDR has its name | 5 `meter` | 5 meters |
+| **Composed unit:** its name is built from its parts | 5 `square-foot-per-hour` | 5 square feet per hour |
+| **Mixed unit:** several units in a sequence | 5.5 feet as `foot-and-inch` | 5 feet, 6 inches |
+
+### 2. Smart unit formatting
+
+The caller gives a value with its unit, a locale, and a usage. The formatter picks the unit that the locale uses for this usage, converts the value to it, and formats the result.
+
+| Input value | Locale | Usage | Output (long) |
+| :--- | :--- | :--- | :--- |
+| 1.88 `meter` | `en-US` | `person-height` | 6 feet, 2 inches |
+| 1.88 `meter` | `de-CH` | `person-height` | 188 Zentimeter |
+
+### 3. Everything else that ECMAScript needs
+
+On top of the two parts above, the design supports everything else that ECMAScript ([ECMA-402](https://tc39.es/ecma402/#sec-measurement-unit-identifiers)) needs to format units. For example, a value that is already a percentage, such as 50% glucose, is formatted with `percent` as its unit. So it has a width, like any other unit:
+
+```js
+new Intl.NumberFormat("en", { style: "unit", unit: "percent", unitDisplay: "long" }).format(50); // "50 percent"
+new Intl.NumberFormat("en", { style: "unit", unit: "percent" }).format(50); // "50%"
+```
+
+This is not `style: "percent"`, which multiplies the value by 100: there, 0.5 gives "50%", and 50 gives "5,000%".
 
 # Design
 
