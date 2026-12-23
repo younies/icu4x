@@ -84,22 +84,36 @@ UTS #35 names unit identifiers by their structure ([Unit Identifiers](https://ww
 
 </details>
 
-## Requirements
+## Scope
 
-1. We need to support and format:
-    - pre-built units,
-    - composed units, which also use the per-unit data entry (`perUnitPattern`),
-    - mixed units,
-    - units that are converted for the locale (locale-aware unit conversion).
+The design covers three things.
 
-2. We need to support every option that ECMAScript has for formatting a unit:
-    - Width (`unitDisplay` in ECMAScript; CLDR calls it the length): long, short, or narrow.
-    - Rounding and digits: integer, fraction, and significant digits, `roundingMode`, `roundingIncrement`, `roundingPriority`, and `trailingZeroDisplay`.
-    - Notation (`notation`): standard, scientific, engineering, or compact.
-    - Sign display (`signDisplay`).
-    - Grouping (`useGrouping`).
-    - Numbering system (`numberingSystem`).
-    - Output: a string, formatted parts, and ranges.
+### 1. Formatting a unit
+
+The caller gives a value and its unit. The unit is one of three kinds:
+
+| Kind of unit | Input | Output (English, long) |
+| :--- | :--- | :--- |
+| **Pre-built unit:** CLDR has its name | 5 `meter` | 5 meters |
+| **Compound unit** that is not pre-built: its name is built from its parts | 5 `square-foot-per-hour` | 5 square feet per hour |
+| **Mixed unit:** several units in a sequence | 5.5 feet as `foot-and-inch` | 5 feet, 6 inches |
+
+### 2. Smart unit formatting
+
+The caller gives a value with its unit, a locale, and a usage. The formatter picks the unit that the locale uses for this usage, converts the value to it, and formats the result.
+
+| Input value | Locale | Usage | Output (long) |
+| :--- | :--- | :--- | :--- |
+| 1.88 `meter` | `en-US` | `person-height` | 6 feet, 2 inches |
+| 1.88 `meter` | `de-CH` | `person-height` | 188 Zentimeter |
+
+### 3. Everything else that ECMAScript needs
+
+On top of the two parts above, the design supports everything else that ECMAScript ([ECMA-402](https://tc39.es/ecma402/#sec-measurement-unit-identifiers)) needs to format units. For example, ECMAScript has `percent` as a unit:
+
+```js
+new Intl.NumberFormat("en", { style: "unit", unit: "percent" }).format(50); // "50%"
+```
 
 # Design
 
