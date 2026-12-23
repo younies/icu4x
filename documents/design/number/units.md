@@ -122,11 +122,14 @@ The caller gives a value with its unit, a locale, and a usage. The formatter pic
 
 ### 3. Everything else that ECMAScript needs
 
-On top of the two parts above, the design supports everything else that ECMAScript ([ECMA-402](https://tc39.es/ecma402/#sec-measurement-unit-identifiers)) needs to format units. For example, ECMAScript has `percent` as a unit:
+On top of the two parts above, the design supports everything else that ECMAScript ([ECMA-402](https://tc39.es/ecma402/#sec-measurement-unit-identifiers)) needs to format units. For example, a value that is already a percentage, such as 50% glucose, is formatted with `percent` as its unit. So it has a width, like any other unit:
 
 ```js
+new Intl.NumberFormat("en", { style: "unit", unit: "percent", unitDisplay: "long" }).format(50); // "50 percent"
 new Intl.NumberFormat("en", { style: "unit", unit: "percent" }).format(50); // "50%"
 ```
+
+This is not `style: "percent"`, which multiplies the value by 100: there, 0.5 gives "50%", and 50 gives "5,000%".
 
 # Design
 
