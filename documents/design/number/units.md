@@ -21,7 +21,7 @@
 | Term | Meaning | Examples |
 | :--- | :--- | :--- |
 | Simple unit | One unit with no prefix and no power | `meter`, `pound` |
-| Compound unit (CLDR also says "complex unit") | A unit that is not simple: it has a prefix, a power, a product, or `-per-` | `kilogram`, `square-meter`, `mile-per-hour` |
+| Compound unit (CLDR also says "complex unit") | Not simple: it has a prefix, a power, a product, or `-per-` | `kilogram`, `square-meter`, `mile-per-hour` |
 | Mixed unit (CLDR also says "unit sequence") | Units with the same base unit, listed in a sequence, the biggest first | `foot-and-inch` |
 | Width | How long the name is: long, short, or narrow | 5 meters, 5 m, 5m |
 | Quantity | What a unit measures, from its base unit | `length`, `voltage` |
@@ -40,7 +40,7 @@
 | :--- | :--- | :--- | :--- |
 | Pre-built unit | A simple or compound unit that has its own names in CLDR | `meter`, `kilogram`, `mile-per-hour` | A unit with an "explicit translation" |
 | Smart unit formatting | Formatting that picks the unit from the unit preferences, and converts the value | 1.88 `meter` as `person-height` in `en-US`: 6 feet, 2 inches | No term; it uses the unit preferences |
-| Unit category | The group of a unit: the first part of a long unit ID, such as `length-meter` | `length`, `mass`, `electric` | "Unit type" (`unitType`) |
+| Unit category | The group of a unit: the first part of a long unit ID (`length-meter`) | `length`, `mass`, `electric` | "Unit type" (`unitType`) |
 | Cascading unit | The type that holds a mixed unit | `Length::FOOT_AND_INCH` | "Mixed unit" |
 | Tier | A group of units, by how much the unit preferences use them | tiny, light, heavy | No term |
 | Fixed unit ID | A number for a unit, which never changes | 85 for `meter` | No term; a CLDR unit ID is text |
