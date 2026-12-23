@@ -15,37 +15,63 @@
 
 ## Terminology
 
-| Term in this doc | Meaning | Examples | Name in UTS #35 |
-| :--- | :--- | :--- | :--- |
-| Pre-built unit | A unit that has its own CLDR entry to format it | `meter`, `kilogram` | A unit with an "explicit translation"; a "precomposed" unit |
-| Composed unit | A unit with no CLDR entry; formatted from other units' data and combining rules | `square-foot-per-hour` | A unit with a "generated translation" |
-| Simple unit | One unit without a prefix or a power | `pound`, `gram`; not `kilogram` | "Simple unit" |
-| Non-simple unit | A unit with a prefix or a power, or made of several units | `kilogram`, `square-meter`, `mile-per-hour` | "Complex unit", or "compound unit" |
-| Unit category | CLDR's group for a unit; the first part of a long unit ID such as `length-meter` | `length`, `speed`, `mass` | "unitType", or "grouping" |
-| Unit quantity | What a unit measures, from its base unit; often narrower than the category, and not every unit has one: `generic` and some composed units don't | `voltage` and `electric-current`; both are in the `electric` category | "Quantity" |
+<details>
+<summary>CLDR's terms that this doc uses</summary>
 
->**NOTE:** 
->A pre-built unit can be simple or non-simple. A composed unit could not be simple: CLDR 49 has an entry for every simple unit, so a simple unit is always pre-built.
+| Term | Meaning | Examples |
+| :--- | :--- | :--- |
+| Simple unit | One unit with no prefix and no power | `meter`, `pound` |
+| Compound unit (CLDR also says "complex unit") | A unit that is not simple: it has a prefix, a power, a product, or `-per-` | `kilogram`, `square-meter`, `mile-per-hour` |
+| Mixed unit (CLDR also says "unit sequence") | Units with the same base unit, listed in a sequence, the biggest first | `foot-and-inch` |
+| Width | How long the name is: long, short, or narrow | 5 meters, 5 m, 5m |
+| Quantity | What a unit measures, from its base unit | `length`, `voltage` |
+| Unit preferences | The units that a region uses for a usage | `person-height` in the US: `foot-and-inch`, or `inch` under 3 feet |
+| Usage | What is measured; it selects the unit preferences | `person-height`, `road` |
+
+- Not every unit has a quantity: `generic` has none, and neither do some compound units, such as `bit-per-second`.
+- Sources in UTS #35: [Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers), [Compound Units](https://www.unicode.org/reports/tr35/tr35-general.html#Compound_Units), [Mixed Units](https://www.unicode.org/reports/tr35/tr35-info.html#Mixed_Units), [Quantities and Base Units](https://www.unicode.org/reports/tr35/tr35-info.html#Quantities_and_Base_Units), and [Unit Preferences](https://www.unicode.org/reports/tr35/tr35-info.html#Unit_Preferences).
+
+</details>
 
 <details>
-<summary>Examples of pre-built and composed units</summary>
+<summary>Terms that are not CLDR's, with CLDR's words for them</summary>
 
-| Unit | Pre-built or composed | Simple or non-simple | Why |
+| Term | Meaning | Examples | In CLDR |
 | :--- | :--- | :--- | :--- |
-| `meter` | Pre-built | Simple | One unit, no prefix, no power. |
-| `pound` | Pre-built | Simple | One unit, no prefix, no power. |
-| `kilogram` | Pre-built | Non-simple | The prefix `kilo-` on `gram`. |
-| `square-meter` | Pre-built | Non-simple | A power. |
-| `mile-per-hour` | Pre-built | Non-simple | A product with `-per-`. |
-| `square-foot-per-hour` | Composed | Non-simple | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
+| Pre-built unit | A simple or compound unit that has its own names in CLDR | `meter`, `kilogram`, `mile-per-hour` | A unit with an "explicit translation" |
+| Smart unit formatting | Formatting that picks the unit from the unit preferences, and converts the value | 1.88 `meter` as `person-height` in `en-US`: 6 feet, 2 inches | No term; it uses the unit preferences |
+| Unit category | The group of a unit: the first part of a long unit ID, such as `length-meter` | `length`, `mass`, `electric` | "Unit type" (`unitType`) |
+| Cascading unit | The type that holds a mixed unit | `Length::FOOT_AND_INCH` | "Mixed unit" |
+| Tier | A group of units, by how much the unit preferences use them | tiny, light, heavy | No term |
+| Fixed unit ID | A number for a unit, which never changes | 85 for `meter` | No term; a CLDR unit ID is text |
+
+- "Unit category" is ICU4X's name (`MeasureUnitCategory`). This doc adds the other terms. "Smart" follows TC39's [Smart Unit Preferences](https://github.com/tc39/proposal-smart-unit-preferences) proposal.
+- A pre-built unit can be simple or compound. Every simple unit is pre-built, because CLDR 49 has an entry for every simple unit.
+- A compound unit that is not pre-built, such as `square-foot-per-hour`, gets a "generated translation" in CLDR: its name is built from the names of its parts.
+- A unit category is often broader than a quantity: `electric` has `voltage` and `electric-current`. In CLDR's unit preferences, the `category` attribute is a quantity, not a unit category.
+- ICU says "built-in unit" for a pre-built unit. In ICU, `kilogram` is a "single unit", and a "compound unit" has several units, such as `meter-per-second`.
+
+</details>
+
+<details>
+<summary>Examples: simple or compound, pre-built or not</summary>
+
+| Unit | Simple, compound, or mixed | Pre-built | Why |
+| :--- | :--- | :--- | :--- |
+| `meter` | Simple | Yes | One unit, no prefix, no power. |
+| `pound` | Simple | Yes | One unit, no prefix, no power. |
+| `kilogram` | Compound | Yes | The prefix `kilo-` on `gram`. |
+| `square-meter` | Compound | Yes | A power. |
+| `mile-per-hour` | Compound | Yes | A product with `-per-`. |
+| `square-foot-per-hour` | Compound | No | No CLDR entry; formatted from `square-foot`, `hour`, and the per-unit rule. |
+| `foot-and-inch` | Mixed | No | No CLDR entry; `foot` and `inch` are formatted, then joined as a list. |
+
 </details>
 
 <details>
 <summary>UTS #35 unit identifiers</summary>
 
-UTS #35 names unit identifiers by their structure
-([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each
-level includes the levels above it. The tracker's `complexity` field uses the first five names.
+UTS #35 names unit identifiers by their structure ([Unit Identifiers](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers)). Each level includes the levels above it. The tracker's `complexity` field uses the first five names.
 
 | Name in UTS #35 | What it adds | Examples |
 | :--- | :--- | :--- |
@@ -57,8 +83,6 @@ level includes the levels above it. The tracker's `complexity` field uses the fi
 | Long unit ID | The category in front; to be deprecated | `length-meter` |
 
 </details>
-
-ICU calls a pre-built unit a built-in unit, and has three levels: single, compound, and mixed.
 
 ## Requirements
 
