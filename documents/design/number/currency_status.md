@@ -91,6 +91,41 @@ Conformance testing is a prerequisite for graduation. It needs two kinds of test
 > - Does every case have to match, or is it enough that every difference has a known cause and an issue?
 > - Does the runner have to be merged and in the conformance CI first?
 
+### 2.3 The PRs that close the gaps
+
+*Run of December 27, 2026, on `main` at `b7d4019264`, with the 178 tests of the CLDR currency behaviours (draft [younies/cldr#27](https://github.com/younies/cldr/pull/27)) in the draft runner [younies/conformance#4](https://github.com/younies/conformance/pull/4).*
+
+`main` passes 154 of the 178 tests. 18 differ, and 6 need an option that the formatter does not have. The PRs below would bring it to 177.
+
+(From AI) The list is an estimate from the run. Only [#9055](https://github.com/unicode-org/icu4x/pull/9055) was run; for the `cf` keyword, the accounting option in its place gives all 6 expected values.
+
+| PR | Tests | Example: expected value | State |
+|---|---|---|---|
+| Use the locale's unit pattern for names | 3 | `ro` JPY 20: `20 de yeni japonezi` | Draft [#9055](https://github.com/unicode-org/icu4x/pull/9055); all 3 pass with it |
+| Read the `-u-cf` keyword | 6 | `en-US-u-cf-account` USD -3.27: `($3.27)` | To do |
+| Round ties half-even | 2 | `en` USD 1.125: `$1.12` | Decision (4.5) |
+| Put the plus sign where the pattern has the minus sign | 2 | `de-CH` CHF 3.12: `CHF+3.12` | To do |
+| Take the grouping sizes from the currency pattern | 1 | `ml` INR 1234567.5: `₹1,234,567.50` | To do |
+| Count a letter with its combining marks as a letter | 1 | `kn` RON 12000, narrow, compact: `ಲೀ 12ಸಾ` | To do (a TODO in datagen) |
+| Use the pattern of one currency | 1 | `en-150` EUR 1234.5: `€1,234.50` | To do ([#5480](https://github.com/unicode-org/icu4x/issues/5480)), see below |
+| Use the decimal separator of one currency in compact | 1 | `et` EEK 1200000, compact: `1.2 mln kr` | Waits on [#8454](https://github.com/unicode-org/icu4x/issues/8454) |
+| Let the caller set fraction or significant digits | 6 | `en` USD 12, 0 digits: `$12` | To do; 1 to 3 PRs |
+| Use CLDR's short currency patterns in compact | 0 | 821 cases of the generated data | Draft [#9056](https://github.com/unicode-org/icu4x/pull/9056); waits on CLDR, see below |
+
+The last test, `pt-CV` CVE, needs no PR: ICU4X leaves out the empty symbol on purpose ([CLDR-19771](https://unicode-org.atlassian.net/browse/CLDR-19771)).
+
+**#9056 waits on CLDR.** CLDR builds the short currency patterns from the standard currency pattern and the compact decimal pattern ([CLDR-19112](https://unicode-org.atlassian.net/browse/CLDR-19112)). In 778 of the 821 cases that #9056 fixes, the short pattern differs from the locale's other two patterns. If these are data bugs, #9056 would copy them into ICU4X, so it stays a draft until CLDR confirms they are intended ([comment](https://github.com/unicode-org/icu4x/pull/9056#issuecomment-8150108675)):
+
+- [CLDR-19953](https://unicode-org.atlassian.net/browse/CLDR-19953): the compact text differs in 16 locales.
+- [CLDR-18009](https://unicode-org.atlassian.net/browse/CLDR-18009) and [CLDR-10718](https://unicode-org.atlassian.net/browse/CLDR-10718): the short patterns have no negative form, so the minus sign moves in `ar`, `he`, `nl`, `fy` and `lo`.
+
+**Pattern of one currency ([#5480](https://github.com/unicode-org/icu4x/issues/5480)).** UTS #35 lets a currency have its own pattern, and "only the _differing_ data will be present" ([Currency-Specific Decimal and Grouping Overrides](https://www.unicode.org/reports/tr35/tr35-numbers.html#currency-specific-decimal-and-grouping-overrides)). In the CLDR 49 JSON, 41 locales have such a pattern, for ESP, EUR, GRD, ITL or TRY. In 34 it differs from the locale's standard pattern: 24 `en-*` locales for EUR (`¤#,##0.00`), 6 `ca` and `eu` locales for ESP, and 4 `it` locales for ITL. A new marker, keyed by locale and currency, would hold a pattern only where it differs from the locale's patterns.
+
+> [!IMPORTANT]
+> **Decision needed: the pattern of one currency.**
+> - Does it replace the accounting pattern too? ICU4J does: `tr` has `¤#,##0.00` for TRY, so a negative amount is `-₺1.230,05` and not `(₺1.230,05)`. UTS #35 does not say.
+> - (From AI) The datagen rule has to follow the fallback chain. `en-AT` has its own EUR pattern, the same as its standard pattern, but without an entry it would fall back to the `¤#,##0.00` of its parent `en-150`.
+
 ## 3. Polish
 
 Based on the RelativeTimeFormatter polish review ([#802 comment](https://github.com/unicode-org/icu4x/issues/802#issuecomment-7428155789)).
