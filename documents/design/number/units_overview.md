@@ -81,7 +81,9 @@ These are our terms. UTS #35 says "explicit translation" and "generated translat
 
 > **Note:** All simple units are pre-built units in all locales. If a locale has no entry of its own, it inherits the entry of CLDR's root locale.
 >
-> However, a non-simple unit can have its own entry in some locales and not in others. For example, `mile-per-hour` has one in English, but not in Kurdish (`ku`), which inherits "mi/h" from the root locale.
+> However, a non-simple unit can have its own entry in some locales and not in others. For example, `mile-per-hour` has one in English, but not in Kurdish (`ku`). Then ICU4X builds the name from the entries of its parts, `mile` and `hour`.
+
+> **Known bug in CLDR:** today, CLDR's root locale also has entries for non-simple units, such as "mi/h" for `mile-per-hour`. So Kurdish inherits "mi/h", instead of a name built from its own words. This should be fixed in CLDR soon: then there is no data in root for these units, and ICU4X builds the name.
 
 ### Category and quantity
 
@@ -294,9 +296,9 @@ formatter.format(&5.into()); // "5 square feet per hour"
 | `Speed` | Speed, length, and duration | `mile-per-hour` is pre-built, so it is in the speed data. `foot-per-minute` is not, so its name is built from `foot`, a length, and `minute`, a duration. |
 | `Any` | All the categories | The unit is known only at runtime, so it can be in any category. |
 
-> **To discuss later:** an app that formats only `mile-per-hour` also ships the length and duration data. It needs them only to build a name from the parts, for a unit such as `foot-per-minute`. They could also give a better name in a locale that has no name of its own for `mile-per-hour`, such as Kurdish: built from its own `mile` and `hour`, instead of the inherited "mi/h".
+> **To discuss later:** an app that formats only `mile-per-hour` also ships the length and duration data. It needs them to build a name from the parts, in two cases: for a unit that is not pre-built, such as `foot-per-minute`, and for a locale that has no entry for `mile-per-hour`, such as Kurdish.
 >
-> For the apps that don't need this, we could add constructors that accept only pre-built units, such as `try_new_long_tiny_only_prebuilt`. They would ship only the speed data.
+> For the apps that don't need this, we could add constructors that accept only pre-built units, such as `try_new_long_tiny_only_prebuilt`. They would ship only the speed data, and return an error in a locale that has no entry for the unit.
 
 ### Compact formatting
 
@@ -781,7 +783,7 @@ From the `metric-ton` line, the generator writes the deprecated constant `METRIC
 
 > **Question for the detailed design:** should the pre-built units that are not simple, such as `mile-per-hour`, also have an ID?
 >
-> - **With an ID:** every pre-built unit works in the same way. But an ID does not say what the unit is made of, and sometimes we need its parts. For example, today's conversion data has only simple units, so to convert `mile-per-hour`, we need to know `mile` and `hour`.
+> - **With an ID:** every pre-built unit works in the same way. But an ID does not say what the unit is made of, and sometimes we need its parts: to build the name in a locale that has no entry for `mile-per-hour`, or to convert it, because today's conversion data has only simple units. In both cases, we need to know `mile` and `hour`.
 > - **Without an ID:** the unit is stored as its parts, `mile` and `hour`, each with its own ID.
 >
 > We will discuss this in the [detailed design](https://hackmd.io/4OB0gqeXRdGSTEb-E-WaCw), not here.
