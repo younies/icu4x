@@ -294,6 +294,10 @@ formatter.format(&5.into()); // "5 square feet per hour"
 | `Speed` | Speed, length, and duration | `mile-per-hour` is pre-built, so it is in the speed data. `foot-per-minute` is not, so its name is built from `foot`, a length, and `minute`, a duration. |
 | `Any` | All the categories | The unit is known only at runtime, so it can be in any category. |
 
+> **To discuss later:** an app that formats only `mile-per-hour` also ships the length and duration data. It needs them only to build a name from the parts, for a unit such as `foot-per-minute`. They could also give a better name in a locale that has no name of its own for `mile-per-hour`, such as Kurdish: built from its own `mile` and `hour`, instead of the inherited "mi/h".
+>
+> For the apps that don't need this, we could add constructors that accept only pre-built units, such as `try_new_long_tiny_only_prebuilt`. They would ship only the speed data.
+
 ### Compact formatting
 
 Compact formatting writes a big number in a short way, such as "1.2M mi" for 1,200,000 miles.
@@ -748,6 +752,7 @@ CLDR has 22 categories and more than 200 pre-built units. The unit patterns alon
 | **Categories** | `Length` |
 | **Pre-built units** | `Length::METER` |
 | **Data markers** | `UnitsNamesLengthShortTinyV1` |
+| **Constructors of the formatters**, one for each width, tier, compact length, and case version | `try_new_long_tiny_compact` |
 | **The trie of the simple units**, which `try_from_str` uses to parse a unit | `"meter"` gives the ID 85 |
 
 The data in the markers is not part of this: datagen reads it from CLDR, as for every ICU4X component.
