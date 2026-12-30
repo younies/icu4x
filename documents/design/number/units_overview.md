@@ -195,7 +195,7 @@ impl<C: MeasureUnitCategory> MeasureUnit<C> {
 | `Any` | `"square-foot-per-hour"` | `MeasureUnit<Any>`, although it has no known category |
 | `Any` | `"hello"` | Error: it is not a valid unit ID |
 
-`try_from_str` checks the category itself, also for a unit with no CLDR entry, such as `foot-per-minute`. How it does this is an internal detail, and it is not part of this design.
+`try_from_str` checks the category itself. For a unit with no CLDR entry, such as `foot-per-minute`, it uses the base units: `meter-per-second` is a speed. The details are internal, and they are not part of this design.
 
 ### When CLDR renames a unit
 
