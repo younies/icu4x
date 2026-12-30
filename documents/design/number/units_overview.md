@@ -58,6 +58,27 @@ ICU4X supports everything that ECMAScript's `Intl.NumberFormat` ([ECMA-402](http
 new Intl.NumberFormat("en", { style: "unit", unit: "percent", unitDisplay: "long" }).format(50); // "50 percent"
 ```
 
+## Plan
+
+We propose to follow what ECMAScript needs: first what is in the standard today, then what the TC39 proposals add. TC39 is the committee that develops ECMAScript.
+
+| Step | What we ship | In ECMAScript | What we have today (experimental) |
+| :--- | :--- | :--- | :--- |
+| **1. Formatting units** | Pre-built units, units with `-per-`, compact notation, and display names | In the standard: 45 units, and any two of them joined by `-per-` | 5 of the 9 categories that these units need |
+| **2. Smart units** | The unit that the locale uses, and mixed units | In three proposals | Unit conversion |
+| **3. Grammatical features** | Gender and case | Not in the standard | Not started |
+
+**Step 1** needs two things that we don't have yet:
+
+- **Four more categories:** angle, concentration (for `percent`), digital, and temperature.
+- **Names of non-pre-built units:** only 5 of the 1,980 possible `-per-` pairs are pre-built, such as `mile-per-hour`. We build the names of the others.
+
+**Step 2** follows three TC39 proposals:
+
+- [Smart Unit Preferences](https://github.com/tc39/proposal-smart-unit-preferences) (Stage 1, championed by the author of this design) adds a `usage` option to `Intl.NumberFormat`. This is what our smart units formatter does: it picks the unit for the locale, converts the value, and formats it.
+- [Amount](https://tc39.es/proposal-amount/) (Stage 2) can also pick the unit from a usage and a locale. But it returns the converted value and its unit, with no formatting. **Open:** do we also expose this step on its own? In this design, only the smart units formatter picks the unit, and it always formats.
+- [Intl Sequence Units](https://tc39.es/proposal-intl-sequence-units/) (Stage 2) formats mixed units (see [the mixed unit formatter](#proposal-for-discussion-a-mixed-unit-formatter)).
+
 ## Terminology
 
 ### Kinds of units
