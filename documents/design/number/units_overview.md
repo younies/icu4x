@@ -27,6 +27,8 @@ An app chooses two things:
 
 We want ICU4X to support the following features when dealing with units:
 
+> **Note:** the **category** of a unit is its group in CLDR, such as `length` or `speed`. The other terms are in [Terminology](#terminology), at the end.
+
 ### 1. Formatting units
 
 The caller can format any value in any given unit, for any locale, in a long, short, or narrow width.
