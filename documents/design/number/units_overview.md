@@ -83,7 +83,7 @@ These are our terms. UTS #35 says "explicit translation" and "generated translat
 >
 > However, a non-simple unit can have its own entry in some locales and not in others. For example, `mile-per-hour` has one in English, but not in Kurdish (`ku`). Then ICU4X builds the name from the entries of its parts, `mile` and `hour`.
 
-> **Known bug in CLDR:** today, CLDR's root locale also has entries for non-simple units, such as "mi/h" for `mile-per-hour`. So Kurdish inherits "mi/h", instead of a name built from its own words. This should be fixed in CLDR soon: then there is no data in root for these units, and ICU4X builds the name.
+> **Known bug in CLDR:** today, CLDR's root locale also has entries for non-simple units, such as "mi/h" for `mile-per-hour`. So Kurdish inherits "mi/h", instead of a name built from its own words. We expect a fix in CLDR: then there is no data in root for these units, and ICU4X builds the name. [CLDR-19944](https://unicode-org.atlassian.net/browse/CLDR-19944) is about the same problem for date ranges, and it is still in design.
 
 ### Category and quantity
 
