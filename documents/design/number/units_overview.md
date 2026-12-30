@@ -223,8 +223,6 @@ An alias is a pre-built unit that borrows the name of another unit, its target, 
 
 Datagen finds the name: if the locale has no name for the alias, datagen writes the name of the target. So the formatter always finds an entry, and it does one lookup, as for any other unit. A marker stores the same name only once, so this costs very little.
 
-We also considered keeping both units inside the `MeasureUnit`, and looking up the target at runtime if the alias has no entry. But then every unit is bigger, and every formatter needs a second lookup, only for eight units.
-
 An alias is not a renamed unit: `metric-ton` **is** `tonne`, but `year-person` and `year` are two different units.
 
 ## Formatting units
