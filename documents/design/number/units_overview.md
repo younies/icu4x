@@ -79,16 +79,14 @@ We propose to follow what ECMAScript needs: first what is in the standard today,
 
 | Step | What we ship | In ECMAScript | What we have today (experimental) |
 | :--- | :--- | :--- | :--- |
-| **1. Formatting units** | Pre-built units, units with `-per-`, compact notation, and display names | In the standard: 45 units, and any two of them joined by `-per-` | 5 of the 9 categories that these units need |
+| **1. Formatting units** | [Pre-built units](#pre-built-and-non-pre-built-units), units with `-per-`, compact notation, and display names | In the standard: 45 units, and any two of them joined by `-per-` | 5 of the 9 categories that these units need |
 | **2. Smart units** | The unit that the locale uses, and mixed units | In three proposals | Unit conversion |
 | **3. Grammatical features** | Gender and case | Not in the standard | Not started |
-
-A **pre-built** unit has its own entry in CLDR for the locale. A simple unit, such as `meter`, is pre-built in every locale. A non-simple unit, such as `mile-per-hour`, can be pre-built in some locales and not in others (see [Terminology](#terminology)).
 
 **Step 1** needs two things that we don't have yet:
 
 - **Four more categories:** angle, concentration (for `percent`), digital, and temperature.
-- **Names of non-pre-built units:** only 5 of the 1,980 possible `-per-` pairs have an entry in CLDR, such as `mile-per-hour`, and not in every locale. We build the names of the others.
+- **Names built from the parts:** only 5 of the 1,980 possible `-per-` pairs have an entry in CLDR, such as `mile-per-hour`, and not in every locale. We build the names of the others.
 
 **Step 2** follows three TC39 proposals:
 
