@@ -21,13 +21,11 @@ An app chooses two things:
 | :--- | :--- | :--- |
 | **Tiny** | The units that its region uses, and a few basic ones | `mile`, `foot` |
 | **Light** | Also the units that other regions use | `kilometer` |
-| **Heavy** | Every unit in CLDR | `furlong` |
+| **Heavy** | Every unit in CLDR (Unicode's locale data) | `furlong` |
 
 ## Scope
 
 We want ICU4X to support the following features when dealing with units:
-
-> **Two terms to know:** a **pre-built** unit has its own entry in CLDR (Unicode's locale data), such as `meter`. The **category** of a unit is its group in CLDR, such as `length` or `speed`. The other terms are in [Terminology](#terminology), at the end.
 
 ### 1. Formatting units
 
@@ -85,10 +83,12 @@ We propose to follow what ECMAScript needs: first what is in the standard today,
 | **2. Smart units** | The unit that the locale uses, and mixed units | In three proposals | Unit conversion |
 | **3. Grammatical features** | Gender and case | Not in the standard | Not started |
 
+A **pre-built** unit has its own entry in CLDR for the locale. A simple unit, such as `meter`, is pre-built in every locale. A non-simple unit, such as `mile-per-hour`, can be pre-built in some locales and not in others (see [Terminology](#terminology)).
+
 **Step 1** needs two things that we don't have yet:
 
 - **Four more categories:** angle, concentration (for `percent`), digital, and temperature.
-- **Names of non-pre-built units:** only 5 of the 1,980 possible `-per-` pairs are pre-built, such as `mile-per-hour`. We build the names of the others.
+- **Names of non-pre-built units:** only 5 of the 1,980 possible `-per-` pairs have an entry in CLDR, such as `mile-per-hour`, and not in every locale. We build the names of the others.
 
 **Step 2** follows three TC39 proposals:
 
