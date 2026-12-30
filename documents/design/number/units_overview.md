@@ -8,6 +8,21 @@
 | **Detailed design** | [HackMD](https://hackmd.io/4OB0gqeXRdGSTEb-E-WaCw), with the smaller details and discussions (also as [units.md](https://github.com/younies/icu4x/blob/design-doc-units-outline/documents/design/number/units.md)) |
 | **Updated** | 2026-12-30 |
 
+## Summary
+
+**Goal:** ICU4X formats units for many kinds of apps and for ECMAScript, and each app ships only the data it needs.
+
+An app chooses two things:
+
+1. **The category** it uses. An app that shows only distances ships only the length data, not mass or volume.
+2. **The tier,** which is how many units of that category it needs. An app starts small, and moves up one step when it needs more:
+
+| Tier | The app gets | Example for an app in the US |
+| :--- | :--- | :--- |
+| **Tiny** | The units that its region uses, and a few basic ones | `mile`, `foot` |
+| **Light** | Also the units that other regions use | `kilometer` |
+| **Heavy** | Every unit in CLDR | `furlong` |
+
 ## Scope
 
 We want ICU4X to support the following features when dealing with units:
