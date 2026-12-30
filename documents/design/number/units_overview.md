@@ -12,6 +12,8 @@
 
 We want ICU4X to support the following features when dealing with units:
 
+> **Two terms to know:** a **pre-built** unit has its own entry in CLDR (Unicode's locale data), such as `meter`. The **category** of a unit is its group in CLDR, such as `length` or `speed`. The other terms are in [Terminology](#terminology), at the end.
+
 ### 1. Formatting units
 
 The caller can format any value in any given unit, for any locale, in a long, short, or narrow width.
@@ -21,7 +23,7 @@ The caller can format any value in any given unit, for any locale, in a long, sh
 | 5 `kilometer` | `en-US` | 5 kilometers | 5 km |
 | 5 `kilometer` | `fr` | 5 kilomètres | 5 km |
 
-This includes any arbitrary unit, even one that has no entry in CLDR (Unicode's locale data) or no known category there, such as `square-foot-per-hour` or `bit-per-second`.
+This includes any arbitrary unit, even one that has no entry in CLDR or no known category there, such as `square-foot-per-hour` or `bit-per-second`.
 
 ### 2. Smart units: the unit that the locale uses
 
@@ -78,55 +80,6 @@ We propose to follow what ECMAScript needs: first what is in the standard today,
 - [Smart Unit Preferences](https://github.com/tc39/proposal-smart-unit-preferences) (Stage 1, championed by the author of this design) adds a `usage` option to `Intl.NumberFormat`. This is what our smart units formatter does: it picks the unit for the locale, converts the value, and formats it.
 - [Amount](https://tc39.es/proposal-amount/) (Stage 2) can also pick the unit from a usage and a locale. But it returns the converted value and its unit, with no formatting. **Open:** do we also expose this step on its own? In this design, only the smart units formatter picks the unit, and it always formats.
 - [Intl Sequence Units](https://tc39.es/proposal-intl-sequence-units/) (Stage 2) formats mixed units (see [the mixed unit formatter](#proposal-for-discussion-a-mixed-unit-formatter)).
-
-## Terminology
-
-### Kinds of units
-
-These names come from [UTS #35](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers), the specification of CLDR. The first four build on each other: every simple unit is also a single unit, and every single unit is also a core unit.
-
-| Term | Meaning | Examples |
-| :--- | :--- | :--- |
-| **Simple unit** | One unit, with no prefix and no power | `meter`, `pound`, `hour` |
-| **Prefixed unit** | A simple unit with a prefix | `kilometer`, `milligram` |
-| **Single unit** | A simple or prefixed unit, with or without a power | `square-foot`, `cubic-centimeter` |
-| **Core unit** | One or more single units, joined by a product or by `-per-` | `mile-per-hour`, `kilogram-meter` |
-| **Mixed unit** | Units of the same kind in a sequence, the biggest first | `foot-and-inch` |
-
-### Pre-built and non-pre-built units
-
-- **Pre-built unit:** a unit that has its own formatting entry in CLDR's data, such as `meter` or `mile-per-hour`. ICU4X formats it directly from this entry.
-- **Non-pre-built unit:** a unit that has no formatting entry, such as `square-foot-per-hour`. ICU4X builds its name from the entries of its parts, `square-foot` and `hour`.
-
-These are our terms. UTS #35 says "explicit translation" and "generated translation".
-
-> **Note:** All simple units are pre-built units in all locales. If a locale has no entry of its own, it inherits the entry of CLDR's root locale.
->
-> However, a non-simple unit can have its own entry in some locales and not in others. For example, `mile-per-hour` has one in English, but not in Kurdish (`ku`). Then ICU4X builds the name from the entries of its parts, `mile` and `hour`.
-
-> **Known bug in CLDR:** today, CLDR's root locale also has entries for non-simple units, such as "mi/h" for `mile-per-hour`. So Kurdish inherits "mi/h", instead of a name built from its own words. We expect a fix in CLDR: then there is no data in root for these units, and ICU4X builds the name. [CLDR-19944](https://unicode-org.atlassian.net/browse/CLDR-19944) is about the same problem for date ranges, and it is still in design.
-
-### Category and quantity
-
-- **Category:** the group that CLDR puts a unit in, such as `length` or `speed`. UTS #35 calls it the "grouping". In CLDR's data, the ID of every pre-built unit starts with its category: `mile-per-hour` is `speed-mile-per-hour`.
-- **Quantity:** what the unit measures, such as `length` or `voltage`. CLDR gives a quantity to a base unit, and a unit takes the quantity of its base unit: `foot` has the base unit `meter`, so its quantity is `length`. Some units have no quantity, such as `bit-per-second`.
-
-Category and quantity are often the same, but a category can hold several quantities:
-
-| Unit | ID in CLDR's data | Category | Quantity |
-| :--- | :--- | :--- | :--- |
-| `meter` | `length-meter` | `length` | `length` |
-| `volt` | `electric-volt` | `electric` | `voltage` |
-| `ampere` | `electric-ampere` | `electric` | `electric-current` |
-
-So `volt` and `ampere` are in the same category, but they measure different things, and one cannot be converted to the other.
-
-**Units with the same quantity are linearly convertible.** The conversion is a factor, plus an offset for temperatures such as `celsius` and `fahrenheit`. For example, `foot` and `meter` both have the quantity `length`, and 1 `foot` is 0.3048 `meter`.
-
-> **Note:** Two units in CLDR are special:
->
-> - `beaufort`, a wind scale, has the quantity `speed`, but its conversion is not linear.
-> - `generic`, a temperature with no scale ("20°"), has the category `temperature`, but no quantity. It can be formatted, but not converted.
 
 # API
 
@@ -808,3 +761,52 @@ From the `metric-ton` line, the generator writes the deprecated constant `METRIC
 > - **Without an ID:** the unit is stored as its parts, `mile` and `hour`, each with its own ID.
 >
 > We will discuss this in the [detailed design](https://hackmd.io/4OB0gqeXRdGSTEb-E-WaCw), not here.
+
+# Terminology
+
+## Kinds of units
+
+These names come from [UTS #35](https://www.unicode.org/reports/tr35/tr35-general.html#Unit_Identifiers), the specification of CLDR. The first four build on each other: every simple unit is also a single unit, and every single unit is also a core unit.
+
+| Term | Meaning | Examples |
+| :--- | :--- | :--- |
+| **Simple unit** | One unit, with no prefix and no power | `meter`, `pound`, `hour` |
+| **Prefixed unit** | A simple unit with a prefix | `kilometer`, `milligram` |
+| **Single unit** | A simple or prefixed unit, with or without a power | `square-foot`, `cubic-centimeter` |
+| **Core unit** | One or more single units, joined by a product or by `-per-` | `mile-per-hour`, `kilogram-meter` |
+| **Mixed unit** | Units of the same kind in a sequence, the biggest first | `foot-and-inch` |
+
+## Pre-built and non-pre-built units
+
+- **Pre-built unit:** a unit that has its own formatting entry in CLDR's data, such as `meter` or `mile-per-hour`. ICU4X formats it directly from this entry.
+- **Non-pre-built unit:** a unit that has no formatting entry, such as `square-foot-per-hour`. ICU4X builds its name from the entries of its parts, `square-foot` and `hour`.
+
+These are our terms. UTS #35 says "explicit translation" and "generated translation".
+
+> **Note:** All simple units are pre-built units in all locales. If a locale has no entry of its own, it inherits the entry of CLDR's root locale.
+>
+> However, a non-simple unit can have its own entry in some locales and not in others. For example, `mile-per-hour` has one in English, but not in Kurdish (`ku`). Then ICU4X builds the name from the entries of its parts, `mile` and `hour`.
+
+> **Known bug in CLDR:** today, CLDR's root locale also has entries for non-simple units, such as "mi/h" for `mile-per-hour`. So Kurdish inherits "mi/h", instead of a name built from its own words. We expect a fix in CLDR: then there is no data in root for these units, and ICU4X builds the name. [CLDR-19944](https://unicode-org.atlassian.net/browse/CLDR-19944) is about the same problem for date ranges, and it is still in design.
+
+## Category and quantity
+
+- **Category:** the group that CLDR puts a unit in, such as `length` or `speed`. UTS #35 calls it the "grouping". In CLDR's data, the ID of every pre-built unit starts with its category: `mile-per-hour` is `speed-mile-per-hour`.
+- **Quantity:** what the unit measures, such as `length` or `voltage`. CLDR gives a quantity to a base unit, and a unit takes the quantity of its base unit: `foot` has the base unit `meter`, so its quantity is `length`. Some units have no quantity, such as `bit-per-second`.
+
+Category and quantity are often the same, but a category can hold several quantities:
+
+| Unit | ID in CLDR's data | Category | Quantity |
+| :--- | :--- | :--- | :--- |
+| `meter` | `length-meter` | `length` | `length` |
+| `volt` | `electric-volt` | `electric` | `voltage` |
+| `ampere` | `electric-ampere` | `electric` | `electric-current` |
+
+So `volt` and `ampere` are in the same category, but they measure different things, and one cannot be converted to the other.
+
+**Units with the same quantity are linearly convertible.** The conversion is a factor, plus an offset for temperatures such as `celsius` and `fahrenheit`. For example, `foot` and `meter` both have the quantity `length`, and 1 `foot` is 0.3048 `meter`.
+
+> **Note:** Two units in CLDR are special:
+>
+> - `beaufort`, a wind scale, has the quantity `speed`, but its conversion is not linear.
+> - `generic`, a temperature with no scale ("20°"), has the category `temperature`, but no quantity. It can be formatted, but not converted.
